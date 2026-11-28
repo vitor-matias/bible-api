@@ -35,6 +35,9 @@ const ALIASES: Record<string, string[]> = {
   deu: ["patinomio"],
   zec: ["ascarias"],
   tob: ["tubite"],
+  nam: ["naume"],
+  hab: ["abacuque"],
+  bar: ["baruch"],
 }
 
 // Readers say "2º Livro dos Reis 25" or "Segundo o livro das Crónicas, 36"
@@ -520,19 +523,30 @@ export const headingBefore = (
   const near = words.filter(
     (word) => word.start >= start - reach && word.start < start,
   )
+  // Or straddling the start, its number just after: «Daniel ‖ 11».
+  const after = words
+    .filter((word) => word.start >= start && word.start < start + 1.5)
+    .slice(0, 2)
   // The longest run of last words that is the heading: «Segundo Livro dos Reis 17».
   for (let i = Math.max(0, near.length - 6); i < near.length; i++) {
-    const said = arabicTail(
-      asShortName(
-        normalize(
-          near
-            .slice(i)
-            .map((word) => word.text)
-            .join(" "),
+    for (let j = 0; j <= after.length; j++) {
+      const said = arabicTail(
+        asShortName(
+          normalize(
+            [...near.slice(i), ...after.slice(0, j)]
+              .map((word) => word.text)
+              .join(" "),
+          ),
         ),
-      ),
-    )
-    if (headings.includes(said)) return near[i].start
+      )
+      // Said together: a first syllable timed seconds early («G… énesis 30»)
+      // would take the start back into the jingle.
+      const run = [...near.slice(i), ...after.slice(0, j)]
+      const together = run.every(
+        (word, k) => k === 0 || word.start - run[k - 1].start < 2.5,
+      )
+      if (together && headings.includes(said)) return near[i].start
+    }
   }
   return undefined
 }

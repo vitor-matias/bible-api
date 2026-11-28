@@ -21,6 +21,7 @@ import {
   findChapterStarts,
   findReadingStart,
   findTitle,
+  headingBefore,
   losesWords,
   mergePlan,
   ONSET_REACH,
@@ -28,7 +29,6 @@ import {
   pastHeadingPause,
   type Reading,
   type Segment,
-  headingBefore,
   voiceAfterSilence,
   voiceOnset,
 } from "../services/audio/mais365"
