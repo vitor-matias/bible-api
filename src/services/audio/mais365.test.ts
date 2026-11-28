@@ -2,7 +2,6 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
   type BookName,
-  type Reading,
   findChapterEnd,
   findChapterOpening,
   findChapterStarts,
@@ -13,6 +12,7 @@ import {
   mergePlan,
   parseReadings,
   pastHeadingPause,
+  type Reading,
   voiceAfterSilence,
   voiceOnset,
 } from "./mais365"
@@ -863,6 +863,25 @@ describe("headingBefore", () => {
 
   it("finds the heading said as the last words before the start", () => {
     assert.equal(headingBefore(words, 395.75, reading, [zec]), 393.6)
+  })
+
+  it("finds a heading the start falls in the middle of: «Daniel ‖ 11»", () => {
+    assert.equal(headingBefore(words, 394.2, reading, [zec]), 393.6)
+  })
+
+  it("leaves a heading whose words are seconds apart: a stray early syllable", () => {
+    const gen: BookName = { id: "gen", shortName: "Génesis", chapterCount: 50 }
+    // Dia 15: «G» timed at 347.5, «énesis 30» at 351.7.
+    const stray = [
+      { start: 347.5, text: " Génesis" },
+      { start: 352.4, text: " 30" },
+    ]
+    assert.equal(
+      headingBefore(stray, 352.8, { bookId: "gen", chapter: 30 } as Reading, [
+        gen,
+      ]),
+      undefined,
+    )
   })
 
   it("leaves it when other words follow the heading, or none was said", () => {
