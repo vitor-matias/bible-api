@@ -327,6 +327,30 @@ const STANZA_LETTERS = new Set(
     " ",
   ),
 )
+/**
+ * When a chapter's verse 0 is a stanza's letter (Salmo 119's «Alef»), the
+ * time it's said between the heading and verse 1 (`from`, `to`): it has no
+ * time of its own, so a part's skip past the verses named ("1 a 56") went
+ * on through it to verse 1. Whisper writes it its own way («Aleph»): the
+ * first three letters match.
+ */
+export const stanzaLetterAt = (
+  words: { start: number; text: string }[],
+  verseZero: string,
+  from: number,
+  to: number,
+): number | undefined => {
+  const letter = verseZero.replace(/\u200b/g, "").trim()
+  if (!STANZA_LETTERS.has(letter)) return undefined
+  const stem = normalize(letter).slice(0, 3)
+  return words.find(
+    (word) =>
+      word.start > from &&
+      word.start < to &&
+      normalize(word.text).replace(/ /g, "").startsWith(stem),
+  )?.start
+}
+
 const withoutStanzaLetter = (verse: string): string => {
   const lines = verse.trimEnd().split("\n")
   const last = lines.at(-1)?.trim() ?? ""

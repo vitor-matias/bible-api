@@ -31,6 +31,7 @@ import {
   pastHeadingPause,
   type Reading,
   type Segment,
+  stanzaLetterAt,
   voiceAfterSilence,
   voiceOnset,
 } from "../services/audio/mais365"
@@ -688,6 +689,22 @@ const timeReading = async (
       : undefined
   // Where the chapter is named: its heading, or a part's title.
   const heading = named?.start ?? start ?? 0
+  // Salmo 119's «Alef», said before verse 1: timed as verse 0, so a part's
+  // skip past "1 a 56" stops short of it.
+  const zero = all.find((verse) => verse.number === 0)
+  const withStanzaLetter = (times: [number, number][]): [number, number][] => {
+    const one = times.find(([number]) => number === 1)?.[1]
+    if (!zero || one === undefined || (range && range[0] > 1)) return times
+    const at = stanzaLetterAt(
+      transcript.words,
+      zero.text,
+      named?.end ?? start ?? 0,
+      one,
+    )
+    return at === undefined
+      ? times
+      : [[0, Math.round((at - 0.1) * 100) / 100], ...times]
+  }
   const timing: Timing = {
     day,
     title,
@@ -697,10 +714,12 @@ const timeReading = async (
     ...(range && { range }),
     ...(named && { titleStart: named.start, titleEnd: named.end }),
     ...(aligned && {
-      verses: pastHeadingPause(
-        aligned.times,
-        heading,
-        transcript.pausesFrom(heading),
+      verses: withStanzaLetter(
+        pastHeadingPause(
+          aligned.times,
+          heading,
+          transcript.pausesFrom(heading),
+        ),
       ),
     }),
   }

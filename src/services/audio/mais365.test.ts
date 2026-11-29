@@ -16,6 +16,7 @@ import {
   parseReadings,
   pastHeadingPause,
   type Reading,
+  stanzaLetterAt,
   voiceAfterSilence,
   voiceOnset,
 } from "./mais365"
@@ -955,5 +956,31 @@ describe("headingAfter", () => {
       undefined,
     )
     assert.equal(headingAfter(words, 620, reading, [deu]), undefined)
+  })
+})
+
+describe("stanzaLetterAt", () => {
+  // Dia 43: «Salmo 119, 1 a 56», then «Aleph», then verse 1 at 1045.26.
+  const words = [
+    { start: 1039.72, text: " 1" },
+    { start: 1040.82, text: " 56" },
+    { start: 1043.38, text: " Aleph" },
+    { start: 1045.26, text: " Felizes" },
+  ]
+
+  it("finds the stanza's letter said between the heading and verse 1", () => {
+    assert.equal(stanzaLetterAt(words, "Alef", 1039.57, 1045.26), 1043.38)
+    assert.equal(
+      stanzaLetterAt(words, "\u200b Alef", 1039.57, 1045.26),
+      1043.38,
+    )
+  })
+
+  it("leaves a verse 0 that is no stanza letter, or one not said", () => {
+    assert.equal(
+      stanzaLetterAt(words, "Ao diretor do coro", 1039.57, 1045.26),
+      undefined,
+    )
+    assert.equal(stanzaLetterAt(words, "Bet", 1039.57, 1045.26), undefined)
   })
 })
