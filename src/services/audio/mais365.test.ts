@@ -15,6 +15,7 @@ import {
   OPEN_END,
   parseReadings,
   pastHeadingPause,
+  quietMiddle,
   type Reading,
   stanzaLetterAt,
   voiceAfterSilence,
@@ -982,5 +983,26 @@ describe("stanzaLetterAt", () => {
       undefined,
     )
     assert.equal(stanzaLetterAt(words, "Bet", 1039.57, 1045.26), undefined)
+  })
+})
+
+describe("quietMiddle", () => {
+  // Dia 6, from 769.83 in 0.05 s frames: «um» to 770.15, silence to 770.75,
+  // then «um a sete».
+  const dia6 = [
+    -14, -15, -17, -20, -30, -50, -49, -51, -50, -51, -50, -51, -52, -54, -55,
+    -56, -45, -15, -13,
+  ]
+
+  it("finds the middle of the pause between two words", () => {
+    assert.equal(quietMiddle(dia6, 0.05, 769.83, 770.83), 770.38)
+  })
+
+  it("keeps the fallback where there's no pause", () => {
+    assert.equal(
+      quietMiddle([-14, -15, -16, -15], 0.05, 769.83, 770.83),
+      770.83,
+    )
+    assert.equal(quietMiddle([], 0.05, 769.83, 770.83), 770.83)
   })
 })

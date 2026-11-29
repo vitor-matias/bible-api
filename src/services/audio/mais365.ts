@@ -642,6 +642,34 @@ export const headingAfter = (
   return undefined
 }
 
+/**
+ * The middle of the longest quiet stretch (20 dB under the loudest, 80 ms
+ * at least) in `levels` (dB per `frame` s from `from`): the pause between
+ * two words, a skip's safe place to begin. `fallback` when there's none.
+ */
+export const quietMiddle = (
+  levels: number[],
+  frame: number,
+  from: number,
+  fallback: number,
+): number => {
+  if (!levels.length) return fallback
+  const quiet = Math.max(...levels) - 20
+  let best: [number, number] | undefined
+  let runStart = -1
+  for (let i = 0; i <= levels.length; i++) {
+    if (i < levels.length && levels[i] < quiet) {
+      if (runStart < 0) runStart = i
+      continue
+    }
+    if (runStart >= 0 && (!best || i - runStart > best[1] - best[0]))
+      best = [runStart, i]
+    runStart = -1
+  }
+  if (!best || (best[1] - best[0]) * frame < 0.08) return fallback
+  return Math.round((from + ((best[0] + best[1]) / 2) * frame) * 100) / 100
+}
+
 export const ONSET_REACH = 0.5
 
 /**

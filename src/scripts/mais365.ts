@@ -29,6 +29,7 @@ import {
   OPEN_END,
   parseReadings,
   pastHeadingPause,
+  quietMiddle,
   type Reading,
   type Segment,
   stanzaLetterAt,
@@ -487,6 +488,8 @@ type Transcript = {
   freshWords: () => Promise<TimedWord[]>
   jingleNear: (around: number, least?: number) => Promise<number | undefined>
   pausesFrom: (from: number) => [number, number][]
+  /** dB per ONSET_FRAME from `from`, for `seconds`. */
+  levels: (from: number, seconds: number) => number[]
 }
 
 /**
@@ -683,10 +686,21 @@ const timeReading = async (
   else if (aligned.anchored < total * 0.6)
     report(`${aligned.anchored}/${total} anchored`)
   const firstVerse = aligned?.times[0]?.[1]
-  const named =
+  const found =
     range && start !== undefined && firstVerse !== undefined
       ? findTitle(transcript.words, start, firstVerse, chapter)
       : undefined
+  // Its end in the silence after the number, not by the next word's late
+  // time: there the app's skip let «1 a 7»'s «um» through («Provérbios um um»).
+  const named = found && {
+    ...found,
+    end: quietMiddle(
+      transcript.levels(found.end - 1, 1.3),
+      ONSET_FRAME,
+      found.end - 1,
+      found.end,
+    ),
+  }
   // Where the chapter is named: its heading, or a part's title.
   const heading = named?.start ?? start ?? 0
   // Salmo 119's «Alef», said before verse 1: timed as verse 0, so a part's
@@ -806,6 +820,8 @@ const timeDay = async (
     jingleNear: (around: number, least?: number) =>
       jingleNear(guid, url, around, least),
     pausesFrom: (from: number) => pausesFrom(guid, url, from),
+    levels: (from: number, seconds: number) =>
+      levelsFrom(guid, url, from, seconds),
   }
   const starts = findChapterStarts(transcript.segments, readings, run.books)
   for (const [i, { bookId, chapter }] of readings.entries()) {
