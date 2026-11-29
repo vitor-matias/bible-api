@@ -30,7 +30,17 @@ const ALIASES: Record<string, string[]> = {
   // How Whisper mishears headings, again and again: "Ozeias 10", "Jusué 5".
   hos: ["ozeias", "edeias", "euseias"],
   jos: ["jusue"],
-  sir: ["benesira"],
+  // "Ben-Sirah 7", "Enesirá 37", "Bene cerá cinco", "Bênisirá 36".
+  sir: [
+    "benesira",
+    "ben sira",
+    "ben sirah",
+    "enesira",
+    "bene cera",
+    "pensira",
+    "benisira",
+    "ben se se ira",
+  ],
   exo: ["a exodo", "a isodo", "autodo", "eis o do"],
   deu: ["patinomio"],
   zec: ["ascarias"],
@@ -50,26 +60,37 @@ const asShortName = (said: string): string =>
     )
     .replace(/^(\d )?(?:o )?livro d[aeo]s? /, "$1")
 
-// Whisper now and then writes a heading's number as a numeral: "Jó I".
-const ROMAN = [
-  "i",
-  "ii",
-  "iii",
-  "iv",
-  "v",
-  "vi",
-  "vii",
-  "viii",
-  "ix",
-  "x",
-  "xi",
-  "xii",
+// Whisper now and then writes a heading's number as a numeral ("Jó I",
+// "Ben Sirá XX") or in words ("Bene cerá cinco").
+const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10, l: 50 }
+const romanValue = (numeral: string): number => {
+  let value = 0
+  for (let i = 0; i < numeral.length; i++) {
+    const here = ROMAN[numeral[i]]
+    const next = ROMAN[numeral[i + 1]] ?? 0
+    value += here < next ? -here : here
+  }
+  return value
+}
+const NUMBER_WORDS = [
+  "um",
+  "dois",
+  "tres",
+  "quatro",
+  "cinco",
+  "seis",
+  "sete",
+  "oito",
+  "nove",
+  "dez",
 ]
-const arabicTail = (said: string): string =>
-  said.replace(/ ([ivx]+)$/, (whole, numeral: string) => {
-    const value = ROMAN.indexOf(numeral) + 1
-    return value ? ` ${value}` : whole
-  })
+export const arabicTail = (said: string): string =>
+  said
+    .replace(/ ([ivxl]+)$/, (_, numeral: string) => ` ${romanValue(numeral)}`)
+    .replace(/ ([a-z]+)$/, (whole, word: string) => {
+      const value = NUMBER_WORDS.indexOf(word) + 1
+      return value ? ` ${value}` : whole
+    })
 
 const namesOf = (book: BookName) => [
   normalize(book.shortName),
@@ -82,6 +103,9 @@ const findBook = (name: string, books: BookName[]) => {
 }
 
 // "5", "10–11", "26:27-28", "22:39–24:50", "20–22:38": the chapters read.
+/** A part read to the chapter's end ("22:39–24:50"'s Lucas 22): its last verse. */
+export const OPEN_END = 999
+
 const readingsOf = (numbers: string, book: BookName): Reading[] => {
   const match = /^(\d+)(?::(\d+))?(?:\s*[–-]\s*(\d+)(?::(\d+))?)?/.exec(numbers)
   if (!match)
@@ -99,7 +123,16 @@ const readingsOf = (numbers: string, book: BookName): Reading[] => {
   const last = inOne ? first : Number(match[3])
   const readings: Reading[] = []
   for (let c = first; c <= Math.min(last, book.chapterCount); c++) {
-    readings.push({ bookId: book.id, chapter: c })
+    // "22:39–24:50", "20–22:38": the ends read in part. An open end runs to
+    // the chapter's last verse (OPEN_END, capped once its verses are known).
+    const from = c === first && match[2] !== undefined ? Number(match[2]) : 1
+    const to =
+      c === last && match[4] !== undefined ? Number(match[4]) : OPEN_END
+    readings.push(
+      from === 1 && to === OPEN_END
+        ? { bookId: book.id, chapter: c }
+        : { bookId: book.id, chapter: c, verses: [from, to] },
+    )
   }
   return readings
 }
@@ -294,6 +327,30 @@ const STANZA_LETTERS = new Set(
     " ",
   ),
 )
+/**
+ * When a chapter's verse 0 is a stanza's letter (Salmo 119's «Alef»), the
+ * time it's said between the heading and verse 1 (`from`, `to`): it has no
+ * time of its own, so a part's skip past the verses named ("1 a 56") went
+ * on through it to verse 1. Whisper writes it its own way («Aleph»): the
+ * first three letters match.
+ */
+export const stanzaLetterAt = (
+  words: { start: number; text: string }[],
+  verseZero: string,
+  from: number,
+  to: number,
+): number | undefined => {
+  const letter = verseZero.replace(/\u200b/g, "").trim()
+  if (!STANZA_LETTERS.has(letter)) return undefined
+  const stem = normalize(letter).slice(0, 3)
+  return words.find(
+    (word) =>
+      word.start > from &&
+      word.start < to &&
+      normalize(word.text).replace(/ /g, "").startsWith(stem),
+  )?.start
+}
+
 const withoutStanzaLetter = (verse: string): string => {
   const lines = verse.trimEnd().split("\n")
   const last = lines.at(-1)?.trim() ?? ""
@@ -546,6 +603,40 @@ export const headingBefore = (
         (word, k) => k === 0 || word.start - run[k - 1].start < 2.5,
       )
       if (together && headings.includes(said)) return near[i].start
+    }
+  }
+  return undefined
+}
+
+/**
+ * When a reading's heading is first heard, at or after `start` (within
+ * `reach` s): a heading's segment can begin seconds before the name is said
+ * (Dia 67: «Deuteronómio» from 630.4, said at 635.5, the jingle between).
+ */
+export const headingAfter = (
+  words: { start: number; text: string }[],
+  start: number,
+  { bookId, chapter }: Reading,
+  books: BookName[],
+  reach = 8,
+): number | undefined => {
+  const book = books.find((b) => b.id === bookId)
+  if (!book) return undefined
+  const headings = namesOf(book).map((name) => `${name} ${chapter}`)
+  const near = words.filter(
+    (word) => word.start >= start - 0.05 && word.start < start + reach,
+  )
+  for (let i = 0; i < near.length; i++) {
+    for (let j = i + 1; j <= Math.min(near.length, i + 6); j++) {
+      const run = near.slice(i, j)
+      const together = run.every(
+        (word, k) => k === 0 || word.start - run[k - 1].start < 2.5,
+      )
+      if (!together) break
+      const said = arabicTail(
+        asShortName(normalize(run.map((word) => word.text).join(" "))),
+      )
+      if (headings.includes(said)) return near[i].start
     }
   }
   return undefined

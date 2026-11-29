@@ -21,14 +21,17 @@ import {
   findChapterStarts,
   findReadingStart,
   findTitle,
+  headingAfter,
   headingBefore,
   losesWords,
   mergePlan,
   ONSET_REACH,
+  OPEN_END,
   parseReadings,
   pastHeadingPause,
   type Reading,
   type Segment,
+  stanzaLetterAt,
   voiceAfterSilence,
   voiceOnset,
 } from "../services/audio/mais365"
@@ -105,6 +108,8 @@ const DESCRIPTION_FIXES: Record<number, [string, string][]> = {
   // Read: Joel 4 after Obadias, which the description leaves out (the
   // other days never read it: Joel 1-3 are Dia 198 and 199).
   257: [["Obadias;", "Obadias; Joel 4;"]],
+  // Read to Lucas 24's end (53), past the 50 the description gives.
+  321: [["Lucas 22:39–24:50", "Lucas 22:39–24:53"]],
   // Ester's addition A is stored as Ester 1's first 17 verses, its 1,1 as
   // the 18th: the verses as stored (READING_NAMES names them as printed).
   274: [["Ester A", "Ester 1:1–17"]],
@@ -618,12 +623,23 @@ const timeReading = async (
   run: Run,
 ): Promise<PlanDay["readings"][number]> => {
   const { day, title, url } = episode
-  const { bookId, chapter, verses: range } = reading
+  const { bookId, chapter } = reading
   const report = (problem: string) =>
     run.problems.push(`Dia ${day}: ${bookId} ${chapter}: ${problem}`)
   if (heard === undefined) report("no heading")
+  const all = await chapterVerses(bookId, chapter)
+  // Read to the chapter's end ("Lucas 22:39–24:50"): its last verse.
+  const lastVerse = all.at(-1)?.number ?? OPEN_END
+  const to = reading.verses && Math.min(reading.verses[1], lastVerse)
+  // All of it ("24:1–53"): read whole, not as a part.
+  const range: [number, number] | undefined =
+    reading.verses &&
+    to !== undefined &&
+    (reading.verses[0] > 1 || to < lastVerse)
+      ? [reading.verses[0], to]
+      : undefined
   // Read in part (Provérbios 1:1-7): those verses only.
-  const verses = (await chapterVerses(bookId, chapter)).filter(
+  const verses = all.filter(
     (verse) => !range || (verse.number >= range[0] && verse.number <= range[1]),
   )
   let end =
@@ -673,6 +689,22 @@ const timeReading = async (
       : undefined
   // Where the chapter is named: its heading, or a part's title.
   const heading = named?.start ?? start ?? 0
+  // Salmo 119's «Alef», said before verse 1: timed as verse 0, so a part's
+  // skip past "1 a 56" stops short of it.
+  const zero = all.find((verse) => verse.number === 0)
+  const withStanzaLetter = (times: [number, number][]): [number, number][] => {
+    const one = times.find(([number]) => number === 1)?.[1]
+    if (!zero || one === undefined || (range && range[0] > 1)) return times
+    const at = stanzaLetterAt(
+      transcript.words,
+      zero.text,
+      named?.end ?? start ?? 0,
+      one,
+    )
+    return at === undefined
+      ? times
+      : [[0, Math.round((at - 0.1) * 100) / 100], ...times]
+  }
   const timing: Timing = {
     day,
     title,
@@ -682,10 +714,12 @@ const timeReading = async (
     ...(range && { range }),
     ...(named && { titleStart: named.start, titleEnd: named.end }),
     ...(aligned && {
-      verses: pastHeadingPause(
-        aligned.times,
-        heading,
-        transcript.pausesFrom(heading),
+      verses: withStanzaLetter(
+        pastHeadingPause(
+          aligned.times,
+          heading,
+          transcript.pausesFrom(heading),
+        ),
       ),
     }),
   }
@@ -817,6 +851,33 @@ const timeDay = async (
         run.books,
       )
       if (heading !== undefined && heading > before) timed.start = heading
+      // Or said well after it: a heading's segment can begin in the jingle,
+      // before the name is said (Dia 67: 0.9 s of its tail). From where the
+      // voice comes in before the name, if there's a gap before it; else
+      // left as it is.
+      const said = headingAfter(
+        transcript.words,
+        timed.start,
+        reading,
+        run.books,
+      )
+      const verseOne = timed.verses?.find(([number]) => number > 0)?.[1]
+      if (
+        said !== undefined &&
+        said - timed.start > ONSET_REACH &&
+        (verseOne == null || said < verseOne)
+      ) {
+        const from = timed.start
+        const voice = voiceOnset(
+          levelsFrom(guid, url, from, said - from + 0.3),
+          ONSET_FRAME,
+          from,
+          said,
+        )
+        // A breath before it: a soft first sound («S…») starts under the bar.
+        if (voice < said)
+          timed.start = Math.round(Math.max(from, voice - 0.1) * 100) / 100
+      }
     }
     // On past silence first: a heading's segment can start seconds before
     // the name is said.
