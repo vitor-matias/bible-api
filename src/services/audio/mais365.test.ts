@@ -1,15 +1,18 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
+  arabicTail,
   type BookName,
   findChapterEnd,
   findChapterOpening,
   findChapterStarts,
   findReadingStart,
   findTitle,
+  headingAfter,
   headingBefore,
   losesWords,
   mergePlan,
+  OPEN_END,
   parseReadings,
   pastHeadingPause,
   type Reading,
@@ -60,10 +63,11 @@ describe("parseReadings", () => {
         { bookId: "psa", chapter: 119, verses: [57, 120] },
       ],
     )
-    // Across chapters, each is read whole as far as this goes.
+    // Across chapters, the ends read in part (Dia 321 read all of Lucas 22).
     assert.deepEqual(read("Lucas 22:39–24:50.").readings[0], {
       bookId: "luk",
       chapter: 22,
+      verses: [39, OPEN_END],
     })
   })
 
@@ -890,5 +894,66 @@ describe("headingBefore", () => {
       headingBefore(words, 395.75, { ...reading, chapter: 11 }, [zec]),
       undefined,
     )
+  })
+})
+
+describe("arabicTail", () => {
+  it("reads a heading's number written as a numeral or a word", () => {
+    assert.equal(arabicTail("jo i"), "jo 1")
+    assert.equal(arabicTail("ben sira xx"), "ben sira 20")
+    assert.equal(arabicTail("ben sira xliv"), "ben sira 44")
+    assert.equal(arabicTail("bene cera cinco"), "bene cera 5")
+    assert.equal(arabicTail("marcos 4"), "marcos 4")
+    assert.equal(arabicTail("ben sira"), "ben sira")
+  })
+})
+
+describe("parseReadings across chapters read in part", () => {
+  const luke: BookName = { id: "luk", shortName: "Lucas", chapterCount: 24 }
+  it("keeps the verses at a range's ends: 20–22:38, 22:39–24:50", () => {
+    assert.deepEqual(
+      parseReadings("Hoje vamos ler Lucas 20–22:38.", [luke]).readings,
+      [
+        { bookId: "luk", chapter: 20 },
+        { bookId: "luk", chapter: 21 },
+        { bookId: "luk", chapter: 22, verses: [1, 38] },
+      ],
+    )
+    assert.deepEqual(
+      parseReadings("Hoje vamos ler Lucas 22:39–24:50.", [luke]).readings,
+      [
+        { bookId: "luk", chapter: 22, verses: [39, OPEN_END] },
+        { bookId: "luk", chapter: 23 },
+        { bookId: "luk", chapter: 24, verses: [1, 50] },
+      ],
+    )
+  })
+})
+
+describe("headingAfter", () => {
+  const deu: BookName = {
+    id: "deu",
+    shortName: "Deuteronómio",
+    chapterCount: 34,
+  }
+  const reading = { bookId: "deu", chapter: 20 } as Reading
+  // Dia 67: the segment «Deuteronómio» starts at 630.4, the name at 635.48.
+  const words = [
+    { start: 629.6, text: " pé." },
+    { start: 635.48, text: " Deuteronómio" },
+    { start: 636.8, text: " XX" },
+    { start: 637.0, text: " Quando" },
+  ]
+
+  it("finds when the heading is heard, after its segment's start", () => {
+    assert.equal(headingAfter(words, 630.4, reading, [deu]), 635.48)
+  })
+
+  it("finds nothing for another chapter, or past its reach", () => {
+    assert.equal(
+      headingAfter(words, 630.4, { ...reading, chapter: 21 }, [deu]),
+      undefined,
+    )
+    assert.equal(headingAfter(words, 620, reading, [deu]), undefined)
   })
 })
