@@ -3,6 +3,7 @@ import { describe, it } from "node:test"
 import {
   arabicTail,
   type BookName,
+  europeanTitle,
   findChapterEnd,
   findChapterOpening,
   findChapterStarts,
@@ -1059,5 +1060,24 @@ describe("prayerStart", () => {
       ...tail,
     ]
     assert.equal(prayerStart(quoted, 900), 1019.78)
+  })
+})
+
+describe("europeanTitle", () => {
+  it("spells the feed's Brazilian forms as the Bible's text does", () => {
+    assert.equal(
+      europeanTitle("Dia 191 - O exílio Babilônico"),
+      "Dia 191 - O exílio babilónico",
+    )
+    assert.equal(
+      europeanTitle("Introdução ao tempo do Exilio"),
+      "Introdução ao tempo do Exílio",
+    )
+    assert.equal(europeanTitle("O livro de Tobit"), "O livro de Tobite")
+    assert.equal(
+      europeanTitle("Egito, Assíria e Israel"),
+      "Egipto, Assíria e Israel",
+    )
+    assert.equal(europeanTitle("No princípio"), "No princípio")
   })
 })
