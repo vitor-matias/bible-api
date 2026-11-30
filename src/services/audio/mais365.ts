@@ -748,24 +748,24 @@ export const voiceAfterSilence = (
   return moved > until ? at : Math.max(at, moved)
 }
 
-/** The Magnificat's lines as Whisper hears them, to find it however it splits them. */
+/**
+ * The Magnificat's lines as Whisper hears them, to find it however it splits
+ * them: each line's phrases, any of which is that line.
+ */
 const MAGNIFICAT = [
-  "minha alma glorifica",
-  "glorifica o senhor",
-  "meu espirito se alegra",
-  "se alegra em deus",
-  "olhos na humildade",
-  "fez em mim maravilhas",
-  "santo e o seu nome",
-  "sua misericordia se estende",
-  "de geracao em geracao",
-  "manifestou o poder",
-  "dispersou os soberbos",
-  "derrubou os poderosos",
-  "exaltou os humildes",
-  "encheu de bens",
-  "maos vazias",
-  "acolheu a israel",
+  ["minha alma glorifica", "glorifica o senhor"],
+  ["meu espirito se alegra", "se alegra em deus"],
+  ["olhos na humildade"],
+  ["fez em mim maravilhas"],
+  ["santo e o seu nome"],
+  ["sua misericordia se estende", "de geracao em geracao"],
+  ["manifestou o poder"],
+  ["dispersou os soberbos"],
+  ["derrubou os poderosos"],
+  ["exaltou os humildes"],
+  ["encheu de bens"],
+  ["maos vazias"],
+  ["acolheu a israel"],
 ]
 
 /**
@@ -774,36 +774,60 @@ const MAGNIFICAT = [
  * start), none of them more than 20 s from the next. Its first line can be missing
  * or misheard («A minha alma» alone, then «glorifica o Senhor»): the run's
  * first segment is where it starts. Undefined when fewer than three of its
- * lines are heard: no Magnificat that day.
+ * lines are heard (counted once each, however many phrases of one are heard):
+ * no Magnificat that day.
  */
 export const prayerStart = (
   segments: Segment[],
   from: number,
 ): number | undefined => {
   const lines = segments.filter((segment) => segment.start >= from)
+  const joined = (from: number, to: number) =>
+    normalize(
+      lines
+        .slice(from, to)
+        .map((segment) => segment.text)
+        .join(" "),
+    )
+  // The lines that begin in this segment: a phrase split over up to three
+  // segments counts here, but not one the next segments hold without it.
   const sung = (index: number) => {
-    // A line split over two segments: this one with the next, but not one
-    // the next segment holds whole (it's the next's, not this one's).
-    const next = normalize(lines[index + 1]?.text ?? "")
-    const text = normalize(`${lines[index].text} ${next}`)
-    return MAGNIFICAT.some(
-      (line) => text.includes(line) && !next.includes(line),
+    const here = joined(index, index + 3)
+    const after = joined(index + 1, index + 3)
+    return MAGNIFICAT.flatMap((phrases, line) =>
+      phrases.some((phrase) => here.includes(phrase) && !after.includes(phrase))
+        ? [line]
+        : [],
     )
   }
   // The last run: a reflection quoting a few of its lines («derrubou os
   // poderosos…», Dia 15, 249, 315) comes before the prayer itself.
   let found: number | undefined
+  // The prayer found so far: its last line and when it was heard. A run
+  // going on from it (Whisper's repeats can leave a 20 s gap mid-prayer,
+  // Dia 232) is the same prayer, not a later one.
+  let reached = -1
+  let ended = Number.NEGATIVE_INFINITY
   for (let i = 0; i < lines.length; i++) {
-    if (!sung(i)) continue
-    let heard = 1
+    const first = sung(i)
+    if (!first.length) continue
+    const heard = new Set(first)
     let last = lines[i].start
-    let j = i + 1
-    for (; j < lines.length && lines[j].start - last <= 20; j++) {
-      if (!sung(j)) continue
-      heard++
+    for (let j = i + 1; j < lines.length && lines[j].start - last <= 20; j++) {
+      const these = sung(j)
+      if (!these.length) continue
+      for (const line of these) heard.add(line)
       last = lines[j].start
     }
-    if (heard >= 3) found = lines[i].start
+    const goesOn = lines[i].start - ended <= 60 && Math.min(...heard) > reached
+    if (goesOn) {
+      reached = Math.max(...heard)
+      ended = last
+    } else if (heard.size >= 3) {
+      found = lines[i].start
+      reached = Math.max(...heard)
+      ended = last
+    }
     // On past this run: its later lines aren't runs of their own.
     while (i + 1 < lines.length && lines[i + 1].start <= last) i++
   }
