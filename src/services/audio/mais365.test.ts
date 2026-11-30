@@ -1061,6 +1061,53 @@ describe("prayerStart", () => {
     ]
     assert.equal(prayerStart(quoted, 900), 1019.78)
   })
+
+  it("finds its opening split over three segments", () => {
+    const split = [
+      at(100, "A minha"),
+      at(101, "alma"),
+      at(102, "glorifica o Senhor"),
+      at(103, "e o meu espírito se alegra em Deus"),
+      at(104, "fez em mim maravilhas"),
+    ]
+    assert.equal(prayerStart(split, 0), 100)
+  })
+
+  it("counts lines, not segments: three in one segment are enough", () => {
+    const one = [
+      at(
+        100,
+        "A minha alma glorifica o Senhor e o meu espírito se alegra em Deus, o Todo-Poderoso fez em mim maravilhas",
+      ),
+    ]
+    assert.equal(prayerStart(one, 0), 100)
+  })
+
+  it("keeps the start when Whisper's repeats split the prayer (Dia 232)", () => {
+    const split = [
+      at(1023.96, "A minha alma glorifica o Senhor"),
+      at(1035.2, "E o meu espírito"),
+      at(1036.74, "Se alegra em Deus"),
+      at(1038.3, "Porque pôs os olhos"),
+      at(1040.34, "Na humildade"),
+      ...Array.from({ length: 12 }, (_, i) => at(1043 + i, "E o meu espírito")),
+      at(
+        1059.06,
+        "Aos famintos encheu de bens e aos ricos despediu de mãos vazias.",
+      ),
+      at(1070.56, "Acolheu a Israel seu servo"),
+    ]
+    assert.equal(prayerStart(split, 900), 1023.96)
+  })
+
+  it("counts a line once, however many of its phrases are heard", () => {
+    const twice = [
+      at(100, "A minha alma glorifica"),
+      at(101, "glorifica o Senhor"),
+      at(102, "o meu espírito se alegra em Deus"),
+    ]
+    assert.equal(prayerStart(twice, 0), undefined)
+  })
 })
 
 describe("europeanTitle", () => {
