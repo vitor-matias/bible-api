@@ -809,3 +809,17 @@ export const prayerStart = (
   }
   return found
 }
+
+/**
+ * The feed's titles in European Portuguese, as the Bible's text spells
+ * them: a few came in Brazilian forms (blind playtest).
+ */
+const EUROPEAN: [RegExp, string][] = [
+  [/Babilônico/g, "babilónico"],
+  [/\bExilio\b/g, "Exílio"],
+  [/\bTobit\b/g, "Tobite"],
+  [/\bEgito\b/g, "Egipto"],
+]
+
+export const europeanTitle = (title: string): string =>
+  EUROPEAN.reduce((text, [from, to]) => text.replace(from, to), title)

@@ -16,6 +16,7 @@ import {
 import { findTemplate } from "../services/audio/jingle"
 import {
   type BookName,
+  europeanTitle,
   findChapterEnd,
   findChapterOpening,
   findChapterStarts,
@@ -958,7 +959,9 @@ const timeDay = async (
 const episodeOf = (item: string, rawTitle: string): Episode => {
   // Some titles end in a zero-width space (Dia 57, 127, 156…): unseen, but it
   // rode along into the app's titles.
-  const title = rawTitle.replace(/[\u200B-\u200D\uFEFF]/g, "").trim()
+  const title = europeanTitle(
+    rawTitle.replace(/[\u200B-\u200D\uFEFF]/g, "").trim(),
+  )
   const description = field(item, "description")
   return {
     item,
