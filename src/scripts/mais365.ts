@@ -29,6 +29,7 @@ import {
   OPEN_END,
   parseReadings,
   pastHeadingPause,
+  prayerStart,
   quietMiddle,
   type Reading,
   type Segment,
@@ -456,6 +457,8 @@ type PlanDay = {
   }[]
   /** Where the reflection starts (all of an introduction is). */
   reflection: number
+  /** Where the closing prayer (the Magnificat) starts, after the reflection; none if not heard. */
+  prayer?: number
 }
 
 /** What one episode is, to time a day of it. */
@@ -924,6 +927,19 @@ const timeDay = async (
   }
   const lastEnd = planned.at(-1)?.episode.end
   if (lastEnd == null) run.problems.push(`Dia ${day}: no reflection start`)
+  // The Magnificat that closes the day: where its voice comes in.
+  const said = prayerStart(transcript.segments, lastEnd ?? duration)
+  let prayer: number | undefined
+  if (said === undefined) run.problems.push(`Dia ${day}: no Magnificat`)
+  else {
+    const from = said - ONSET_REACH
+    prayer = voiceOnset(
+      levelsFrom(guid, url, from, ONSET_REACH + 0.3),
+      ONSET_FRAME,
+      from,
+      said,
+    )
+  }
   console.log(`Dia ${day}: ${readings.length} readings`)
   return {
     day,
@@ -934,6 +950,7 @@ const timeDay = async (
     duration,
     readings: planned,
     reflection: lastEnd ?? duration,
+    ...(prayer !== undefined && { prayer }),
   }
 }
 

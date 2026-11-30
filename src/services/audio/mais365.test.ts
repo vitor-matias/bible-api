@@ -15,6 +15,7 @@ import {
   OPEN_END,
   parseReadings,
   pastHeadingPause,
+  prayerStart,
   quietMiddle,
   type Reading,
   stanzaLetterAt,
@@ -1004,5 +1005,59 @@ describe("quietMiddle", () => {
       770.83,
     )
     assert.equal(quietMiddle([], 0.05, 769.83, 770.83), 770.83)
+  })
+})
+
+describe("prayerStart", () => {
+  const at = (start: number, text: string) => ({ start, text })
+  const tail = [
+    at(1004, "Maria, Mãe da Igreja"),
+    at(1011, "Amém."),
+    at(1012, "Até ao próximo episódio."),
+    at(1019.78, "A minha alma"),
+    at(1020.72, "glorifica o Senhor"),
+    at(1021.82, "e o meu espírito"),
+    at(1023.5, "se alegra em Deus,"),
+    at(1033.08, "O Todo-Poderoso"),
+    at(1033.86, "fez em mim maravilhas,"),
+    at(1065.8, "Glória ao Pai,"),
+    at(1080.94, "Final do dia 191,"),
+  ]
+
+  it("finds the Magnificat's first line, split over two segments", () => {
+    assert.equal(prayerStart(tail, 900), 1019.78)
+  })
+
+  it("starts at the first line heard when its opening isn't heard", () => {
+    const misheard = tail.map((segment) =>
+      segment.start === 1019.78 ? at(1019.78, "(música)") : segment,
+    )
+    assert.equal(prayerStart(misheard, 900), 1020.72)
+  })
+
+  it("finds none in a day without it, or before the reflection", () => {
+    assert.equal(prayerStart(tail.slice(0, 3), 900), undefined)
+    assert.equal(prayerStart(tail, 1030), undefined)
+  })
+
+  it("isn't fooled by a few of its lines quoted in the reflection", () => {
+    const quoted = [
+      at(900, "no Magnificat nós ouvimos"),
+      at(901, "derrubou os poderosos"),
+      at(902, "e exaltou os humildes"),
+      at(903, "aos famintos encheu de bens"),
+      at(904, "e aos ricos despediu de mãos vazias"),
+      at(906, "essas palavras dão sentido"),
+      ...tail,
+    ]
+    assert.equal(prayerStart(quoted, 800), 1019.78)
+  })
+
+  it("isn't fooled by one line of it quoted in the reflection", () => {
+    const quoted = [
+      at(950, "como diz Maria, a sua misericórdia se estende"),
+      ...tail,
+    ]
+    assert.equal(prayerStart(quoted, 900), 1019.78)
   })
 })

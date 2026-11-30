@@ -747,3 +747,65 @@ export const voiceAfterSilence = (
   const moved = Math.round((at + voice * frame - 0.05) * 100) / 100
   return moved > until ? at : Math.max(at, moved)
 }
+
+/** The Magnificat's lines as Whisper hears them, to find it however it splits them. */
+const MAGNIFICAT = [
+  "minha alma glorifica",
+  "glorifica o senhor",
+  "meu espirito se alegra",
+  "se alegra em deus",
+  "olhos na humildade",
+  "fez em mim maravilhas",
+  "santo e o seu nome",
+  "sua misericordia se estende",
+  "de geracao em geracao",
+  "manifestou o poder",
+  "dispersou os soberbos",
+  "derrubou os poderosos",
+  "exaltou os humildes",
+  "encheu de bens",
+  "maos vazias",
+  "acolheu a israel",
+]
+
+/**
+ * Where the day's closing prayer, the Magnificat, begins: the first of the
+ * last run of its lines among the segments after `from` (the reflection's
+ * start), none of them more than 20 s from the next. Its first line can be missing
+ * or misheard («A minha alma» alone, then «glorifica o Senhor»): the run's
+ * first segment is where it starts. Undefined when fewer than three of its
+ * lines are heard: no Magnificat that day.
+ */
+export const prayerStart = (
+  segments: Segment[],
+  from: number,
+): number | undefined => {
+  const lines = segments.filter((segment) => segment.start >= from)
+  const sung = (index: number) => {
+    // A line split over two segments: this one with the next, but not one
+    // the next segment holds whole (it's the next's, not this one's).
+    const next = normalize(lines[index + 1]?.text ?? "")
+    const text = normalize(`${lines[index].text} ${next}`)
+    return MAGNIFICAT.some(
+      (line) => text.includes(line) && !next.includes(line),
+    )
+  }
+  // The last run: a reflection quoting a few of its lines («derrubou os
+  // poderosos…», Dia 15, 249, 315) comes before the prayer itself.
+  let found: number | undefined
+  for (let i = 0; i < lines.length; i++) {
+    if (!sung(i)) continue
+    let heard = 1
+    let last = lines[i].start
+    let j = i + 1
+    for (; j < lines.length && lines[j].start - last <= 20; j++) {
+      if (!sung(j)) continue
+      heard++
+      last = lines[j].start
+    }
+    if (heard >= 3) found = lines[i].start
+    // On past this run: its later lines aren't runs of their own.
+    while (i + 1 < lines.length && lines[i + 1].start <= last) i++
+  }
+  return found
+}
