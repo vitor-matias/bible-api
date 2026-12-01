@@ -66,8 +66,19 @@ export const makeSaveController =
       return res.status(400).json({ error: reminder })
     }
     try {
-      if (!(await saveReminder(await setup.getClient(), reminder))) {
+      const saved = await saveReminder(
+        await setup.getClient(),
+        reminder,
+        new Date(),
+        req.ip,
+      )
+      if (saved === "full") {
         return res.status(507).json({ error: "Too many reminders" })
+      }
+      if (saved === "limited") {
+        return res
+          .status(429)
+          .json({ error: "Too many new reminders from this address today" })
       }
       res.status(204).end()
     } catch (error) {

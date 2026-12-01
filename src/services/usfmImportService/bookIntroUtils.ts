@@ -54,9 +54,13 @@ const parseIntroTag = (tag: string): IntroTag | null => {
 }
 
 // A note runs from its opening marker to the matching closing one:
-// `\f + \fr 1.1 \ft text\f*`, and likewise \fe endnotes and \x
-// cross-references.
+// `\f + \fr 1.1 \ft text\f*`, and likewise \fe endnotes. A \x
+// cross-reference is removed with its content, as verse text has none.
 const NOTE = /\\(f|fe|x) ([\s\S]*?)\\\1\*/g
+
+// A USFM 3 attribute list, `|strong="H1"` in `\w palavra|strong="H1"\w*`:
+// markup, not text, up to the closing marker.
+const ATTRIBUTES = /\|[^\\]*(?=\\\+?[a-z][a-z0-9]*\*)/gi
 
 // Character markers only style the text they wrap (`\bk Gênesis\bk*`, nested
 // `\+it`), so the opening marker with its delimiting space and the closing
@@ -71,11 +75,16 @@ const CHARACTER_MARKER = /\\\+?[a-z][a-z0-9]*[* ]?/gi
  */
 const cleanIntroText = (content: string): IntroText => {
   const footnotes: _Footnote[] = []
-  const withoutNotes = content.replace(NOTE, (_note, _tag, body: string) => {
-    footnotes.push(...parseFootnote(body))
-    return ""
-  })
-  const text = collapseWhitespace(withoutNotes.replace(CHARACTER_MARKER, ""))
+  const withoutNotes = content.replace(
+    NOTE,
+    (_note, tag: string, body: string) => {
+      if (tag !== "x") footnotes.push(...parseFootnote(body))
+      return ""
+    },
+  )
+  const text = collapseWhitespace(
+    withoutNotes.replace(ATTRIBUTES, "").replace(CHARACTER_MARKER, ""),
+  )
 
   return footnotes.length > 0 ? { text, footnotes } : { text }
 }

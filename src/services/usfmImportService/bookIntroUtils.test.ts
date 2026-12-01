@@ -93,6 +93,16 @@ describe("extractBookIntro", () => {
     ])
   })
 
+  // Verse text keeps no cross-references; an intro's go with their content.
+  it("drops cross-references and USFM 3 attribute lists from the text", () => {
+    assert.deepEqual(
+      introOf(
+        String.raw`\ip Depois \x - \xo 1.1 \xt Jo 1,1\x* \w palavra|strong="H1"\w* fim, a | b.`,
+      ),
+      [{ type: "introParagraph", text: "Depois palavra fim, a | b." }],
+    )
+  })
+
   it("joins a paragraph's wrapped lines", () => {
     assert.deepEqual(
       introOf(`\\ip linha um\ncontinua aqui.\n\\is Secção\n\\ip dois`),

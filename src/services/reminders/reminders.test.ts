@@ -8,6 +8,7 @@ import {
   deleteReminder,
   isDue,
   localNow,
+  MAX_NEW_PER_SOURCE,
   MAX_REMINDERS,
   parseReminder,
   type Reminder,
@@ -140,7 +141,7 @@ describe("saveReminder / deleteReminder", () => {
     const id = reminderId(endpoint)
 
     const early = new Date("2026-11-26T00:00:00Z")
-    assert.equal(await saveReminder(client, reminder(), early), true)
+    assert.equal(await saveReminder(client, reminder(), early), "saved")
     assert.equal(hashes.get(`reminder:${id}`)?.lastSent, undefined)
     hashes.set(`reminder:${id}`, {
       ...hashes.get(`reminder:${id}`),
@@ -192,8 +193,36 @@ describe("saveReminder / deleteReminder", () => {
     const other = reminder({
       endpoint: "https://fcm.googleapis.com/fcm/send/other",
     })
-    assert.equal(await saveReminder(client, other), false)
-    assert.equal(await saveReminder(client, reminder({ time: "09:00" })), true)
+    assert.equal(await saveReminder(client, other), "full")
+    assert.equal(
+      await saveReminder(client, reminder({ time: "09:00" })),
+      "saved",
+    )
+  })
+
+  // Nothing proves a subscription is real: without a per-source bound a few
+  // addresses could fill the global cap and lock everyone else out.
+  it("limits new subscriptions per source a day, not updates", async () => {
+    const { client } = createFakeRedis()
+    const now = new Date("2026-11-26T09:00:00Z")
+    const nth = (n: number) =>
+      reminder({ endpoint: `https://fcm.googleapis.com/fcm/send/n${n}` })
+    for (let n = 1; n <= MAX_NEW_PER_SOURCE; n++) {
+      assert.equal(await saveReminder(client, nth(n), now, "1.2.3.4"), "saved")
+    }
+    assert.equal(await saveReminder(client, nth(0), now, "1.2.3.4"), "limited")
+    // Updating one already saved, another source, or the next day: allowed.
+    assert.equal(await saveReminder(client, nth(1), now, "1.2.3.4"), "saved")
+    assert.equal(await saveReminder(client, nth(0), now, "5.6.7.8"), "saved")
+    assert.equal(
+      await saveReminder(
+        client,
+        nth(99),
+        new Date("2026-11-27T09:00:00Z"),
+        "1.2.3.4",
+      ),
+      "saved",
+    )
   })
 })
 
@@ -339,6 +368,37 @@ describe("sendDueReminders", () => {
       assert.equal(sets.get("reminders")?.size, 0)
     })
   }
+
+  it("removes a subscription whose push host does not exist", async () => {
+    const { client, send, fail, hashes, sets } = await setup()
+    fail(
+      Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }),
+    )
+    await sendDueReminders(client, send, new Date("2026-11-26T09:00:00Z"))
+    assert.equal(hashes.has(key), false)
+    assert.equal(sets.get("reminders")?.size, 0)
+  })
+
+  // Deleted while its push was in flight: nothing of it may be left behind for
+  // a new subscription from the same device to inherit.
+  it("leaves nothing of a subscription deleted during its push", async () => {
+    for (const outcome of ["fails", "succeeds"]) {
+      const { client, hashes, sets } = await setup()
+      hashes.set(key, { ...hashes.get(key), failures: "5" })
+      const send: Send = async () => {
+        await deleteReminder(client, endpoint)
+        if (outcome === "fails") {
+          throw new webPush.WebPushError("boom", 500, {}, "", endpoint)
+        }
+      }
+      await sendDueReminders(client, send, new Date("2026-11-26T09:00:00Z"))
+      assert.equal(hashes.has(key), false, outcome)
+      assert.equal(sets.get("reminders")?.size, 0, outcome)
+
+      await saveReminder(client, reminder({ readOn: null }))
+      assert.equal(hashes.get(key)?.failures, undefined, outcome)
+    }
+  })
 
   it("keeps the subscription on other failures, logging no endpoint", async () => {
     const { client, send, fail, hashes, calls } = await setup()

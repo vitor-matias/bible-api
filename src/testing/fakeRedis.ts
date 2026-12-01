@@ -90,6 +90,12 @@ export const createFakeRedis = (
       return value
     },
     del: async (key: string) => del(key),
+    incr: async (key: string) => {
+      const value = Number(strings.get(key) ?? 0) + 1
+      strings.set(key, String(value))
+      return value
+    },
+    expire: async () => 1,
     sCard: async (key: string) => sets.get(key)?.size ?? 0,
     // One batch per call, matching only a trailing-"*" prefix pattern.
     scanIterator: async function* ({ MATCH }: { MATCH: string }) {

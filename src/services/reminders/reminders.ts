@@ -190,24 +190,44 @@ export const parseReminder = (body: unknown): Reminder | string => {
 export const reminderId = (endpoint: string) =>
   createHash("sha256").update(endpoint).digest("hex")
 
-// Resolves to false when the reminder is new and the cap is reached. The check
-// and the write are not atomic, so concurrent sign-ups can pass the cap by a
-// few; it bounds storage, it is not a quota. An update leaves lastSent alone,
-// so changing the time or marking a day read keeps it.
+// New subscriptions a day from one client (its IP). Without it nothing
+// proves a subscription is real, and a few addresses could fill the global
+// cap and lock every other new subscriber out. Updates don't count: the app
+// sends its subscription again as days are read.
+export const MAX_NEW_PER_SOURCE = 20
+const NEW_COUNT_TTL_SECONDS = 2 * 24 * 60 * 60
+
+export type SaveResult = "saved" | "full" | "limited"
+
+// "full" when the reminder is new and the cap is reached; "limited" when its
+// source has added too many today. The cap check and the write are not
+// atomic, so concurrent sign-ups can pass the cap by a few; it bounds
+// storage, it is not a quota. An update leaves lastSent alone, so changing
+// the time or marking a day read keeps it.
 export const saveReminder = async (
   client: RedisClient,
   reminder: Reminder,
   now: Date = new Date(),
-): Promise<boolean> => {
+  source?: string,
+): Promise<SaveResult> => {
   const id = reminderId(reminder.endpoint)
   const isNew = !(await client.sIsMember(IDS_KEY, id))
-  if (isNew && (await client.sCard(IDS_KEY)) >= MAX_REMINDERS) return false
+  if (isNew && (await client.sCard(IDS_KEY)) >= MAX_REMINDERS) return "full"
+  if (isNew && source) {
+    const counter = `reminder-new:${source}:${now.toISOString().slice(0, 10)}`
+    const count = await client.incr(counter)
+    if (count === 1) await client.expire(counter, NEW_COUNT_TTL_SECONDS)
+    if (count > MAX_NEW_PER_SOURCE) return "limited"
+  }
   // Enabled after today's time: the first reminder comes tomorrow, not the
   // minute after the user switched it on.
   const local = localNow(reminder.timeZone, now)
   const sentToday = isNew && local.time >= reminder.time
-  await client
-    .multi()
+  const write = client.multi()
+  // New: whatever a push in flight left of an earlier one under this id
+  // (its failures, its lastSent) must not carry over.
+  if (isNew) write.del(keyFor(id))
+  await write
     .hSet(keyFor(id), {
       endpoint: reminder.endpoint,
       p256dh: reminder.p256dh,
@@ -220,7 +240,7 @@ export const saveReminder = async (
     })
     .sAdd(IDS_KEY, id)
     .exec()
-  return true
+  return "saved"
 }
 
 export const deleteReminder = async (client: RedisClient, endpoint: string) => {
@@ -302,6 +322,11 @@ const statusOf = (error: unknown) =>
     ? error.statusCode
     : undefined
 
+// A push service host that does not exist: an endpoint made up, not a
+// subscription that will ever work.
+const unknownHost = (error: unknown) =>
+  isObject(error) && error.code === "ENOTFOUND"
+
 // One pass over every subscription. lastSent is written before the push, so a
 // reminder is tried once a day at most: a transient failure loses that day's
 // reminder rather than retrying (and possibly repeating it) every minute.
@@ -337,6 +362,13 @@ export const sendDueReminders = async (
     })
     if (claimed === null) return
     await client.hSet(keyFor(id), "lastSent", local.date)
+    // Deleted while its push was in flight: the hSet above may have left a
+    // bare copy of it, which goes instead of being written into.
+    const deleted = async () => {
+      if (await client.sIsMember(IDS_KEY, id)) return false
+      await client.del(keyFor(id))
+      return true
+    }
     try {
       await send(
         {
@@ -346,16 +378,20 @@ export const sendDueReminders = async (
         reminderPayload(JSON.parse(stored.next)),
         { TTL: PUSH_TTL_SECONDS, timeout: PUSH_TIMEOUT_MS },
       )
+      if (await deleted()) return
       if (stored.failures && stored.failures !== "0") {
         await client.hSet(keyFor(id), "failures", "0")
       }
     } catch (error) {
+      if (await deleted()) return
       const status = statusOf(error)
-      // The push service says the subscription is gone for good, or it has
-      // failed every day for a week (a dead host, keys that cannot encrypt).
+      // The push service says the subscription is gone for good, its host
+      // doesn't exist, or it has failed every day for a week (a dead host,
+      // keys that cannot encrypt).
       if (
         status === 404 ||
         status === 410 ||
+        unknownHost(error) ||
         (await client.hIncrBy(keyFor(id), "failures", 1)) >= MAX_FAILED_DAYS
       ) {
         await client.multi().del(keyFor(id)).sRem(IDS_KEY, id).exec()
