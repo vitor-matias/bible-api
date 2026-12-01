@@ -62,6 +62,41 @@ describe("reminder routes", () => {
     assert.equal(again.status, 204)
   })
 
+  // One device can rotate through its IPv6 /64 at will: new subscriptions are
+  // counted per network, as the per-minute limiter counts requests.
+  it("counts new subscriptions per IPv6 network, not per address", async () => {
+    const own = createFakeRedis()
+    const app = express()
+    app.set("trust proxy", "loopback")
+    setReminderEndpoints(app, {
+      vapid: { subject: "mailto:a@b.c", publicKey: "PUB", privateKey: "PRIV" },
+      getClient: async () => own.client,
+    })
+    const proxied = await listen(app)
+    try {
+      for (const [n, ip] of ["2001:db8:1:2::1", "2001:db8:1:2::2"].entries()) {
+        const body = validBody()
+        body.subscription.endpoint += `-${n}`
+        const res = await fetch(proxied.base, {
+          ...json("PUT", body),
+          headers: {
+            "content-type": "application/json",
+            "x-forwarded-for": ip,
+          },
+        })
+        assert.equal(res.status, 204)
+      }
+      const counters = [...own.strings].filter(([key]) =>
+        key.startsWith("reminder-new:"),
+      )
+      assert.equal(counters.length, 1)
+      assert.match(counters[0][0], /^reminder-new:2001:db8:1::\/56:/)
+      assert.equal(counters[0][1], "2")
+    } finally {
+      proxied.server.close()
+    }
+  })
+
   it("answers 400 to bad bodies and 413 to huge ones", async () => {
     const bad = await fetch(
       base,

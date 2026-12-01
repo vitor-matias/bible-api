@@ -3,6 +3,7 @@ import express, {
   type Request,
   type Response,
 } from "express"
+import { ipKeyGenerator } from "express-rate-limit"
 import { remindersRateLimiter } from "../middleware/rateLimiter"
 import {
   deleteReminder,
@@ -70,7 +71,9 @@ export const makeSaveController =
         await setup.getClient(),
         reminder,
         new Date(),
-        req.ip,
+        // By network, as the per-minute limiter counts (an IPv6 /56): one
+        // device can rotate through its /64's addresses at will.
+        req.ip && ipKeyGenerator(req.ip),
       )
       if (saved === "full") {
         return res.status(507).json({ error: "Too many reminders" })
