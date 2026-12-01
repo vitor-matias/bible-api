@@ -120,6 +120,7 @@ export const storeVerse = async (
     ...extra,
   }
 
+  const titles: { at: number; overlap: boolean }[] = []
   for (const verseObject of verseObjects) {
     if (
       (verseObject.type === "text" || verseObject?.tag === "nd") &&
@@ -162,13 +163,10 @@ export const storeVerse = async (
       })
 
       if (verseObject.type === "section") {
-        await saveChapterTitle(
-          client,
-          bookId,
-          chapterNumber,
-          text,
-          verseObject.tag === "s1",
-        )
+        titles.push({
+          at: verseData.text.length - 1,
+          overlap: verseObject.tag === "s1",
+        })
       }
     } else if (verseObject.tag === "r" || verseObject.tag === "sr") {
       const text = verseObject.content?.replace(/[*\n]/g, "") ?? ""
@@ -180,6 +178,17 @@ export const storeVerse = async (
     } else if (verseObject.tag === "f") {
       verseData.text.push(...parseFootnote(verseObject.content ?? ""))
     }
+  }
+
+  // A heading's \nd Senhor\nd* and the words after it come apart from it, as
+  // text: «Julgamento do » alone was Ez 30's title. The heading runs to the
+  // paragraph, as the app reads it.
+  for (const { at, overlap } of titles) {
+    let title = verseData.text[at].text
+    for (let i = at + 1; verseData.text[i]?.type === "text"; i++) {
+      title += verseData.text[i].text
+    }
+    await saveChapterTitle(client, bookId, chapterNumber, title, overlap)
   }
 
   await client.json.set(
