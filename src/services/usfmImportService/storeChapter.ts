@@ -2,6 +2,7 @@ import type { createClient } from "redis"
 import type { TaskPool } from "../../util/concurrency"
 import { EMBEDDING_KEY_PREFIX } from "../../util/embeddingIndex"
 import { toFloat32Buffer } from "../../util/vectorBuffer"
+import { chapterTitleKey } from "../chapter/getBookChapterTitle"
 import { chapterVerseMaxKey } from "../chapter/verseCountKey"
 import { verseKey } from "../verse/getVerse"
 import { generateChapterEmbeddings } from "../voyage/embeddings"
@@ -68,6 +69,9 @@ export const storeChapter = async (
   chapter: USFMChapter,
   embeddings: TaskPool,
 ): Promise<void> => {
+  // Its first heading names it, and a stored name would win: a reimport kept
+  // Ez 30's «Julgamento do » (review).
+  await client.del(chapterTitleKey(bookCode, chapterNumber))
   let verseNumber = 1
   const versesData: VerseForEmbedding[] = []
   // Every verse as stored, verse 0 included, in order: the chapter's section

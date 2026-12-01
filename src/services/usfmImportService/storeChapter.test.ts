@@ -122,6 +122,25 @@ describe("storeChapter", () => {
     assert.equal(fake.hashes.size, 0)
   })
 
+  // Ez 30 was titled «Julgamento do »: the heading's \nd Senhor\nd* came
+  // apart, and a reimport kept the stored title, which the first heading wins.
+  it("titles a chapter with its whole heading, over a title stored before", async () => {
+    const book = usfm.toJSON(String.raw`\id EZK
+\c 30
+\s2 Julgamento do \nd Senhor\nd* contra o Egito
+\p
+\v 1 Foi-me dirigida a palavra do \nd Senhor\nd*, nestes termos:
+`)
+    const fake = createFakeRedis()
+    fake.strings.set("chapterTitle:ezk:30", "Julgamento do ")
+    const { pool } = capturingPool()
+    await storeChapter(fake.client, "ezk", 26, 30, book.chapters["30"], pool)
+    assert.equal(
+      fake.strings.get("chapterTitle:ezk:30"),
+      "Julgamento do Senhor contra o Egito",
+    )
+  })
+
   it("starts a verse at each \\va, labelled with the alternative number", async () => {
     // Zc 3:8-9 and 4:5-6 as the source prints them; Sir 51's litany indents
     // each lettered verse with the empty \q1 before its \va.

@@ -228,6 +228,30 @@ describe("parseFootnote / storeVerse", () => {
     )
     assert.equal(fake.strings.get("chapterTitle:gen:1"), "Título")
   })
+
+  // Ez 30's title was «Julgamento do »: the \nd Senhor\nd* in its heading
+  // and the words after it come apart from the section, as text.
+  it("titles a chapter with all of a heading around the divine name", async () => {
+    const fake = createFakeRedis()
+    await storeVerse(fake.client, {
+      bookId: "ezk",
+      bookNumber: 26,
+      chapterNumber: 30,
+      verseNumber: 1,
+      verseLabel: "1",
+      verseObjects: [
+        { type: "section", tag: "s2", content: "Julgamento do " },
+        { type: "text", tag: "nd", text: "Senhor" },
+        { type: "text", text: " contra o Egito" },
+        { type: "paragraph", tag: "p", nextChar: "\n" },
+        { type: "text", text: "Foi-me dirigida a palavra" },
+      ] as unknown as USFMVerseObject[],
+    })
+    assert.equal(
+      fake.strings.get("chapterTitle:ezk:30"),
+      "Julgamento do Senhor contra o Egito",
+    )
+  })
 })
 
 describe("retryFailedEmbeddings", () => {
