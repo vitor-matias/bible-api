@@ -60,7 +60,7 @@ const NOTE = /\\(f|fe|x) ([\s\S]*?)\\\1\*/g
 
 // A USFM 3 attribute list, `|strong="H1"` in `\w palavra|strong="H1"\w*`:
 // markup, not text, up to the closing marker.
-const ATTRIBUTES = /\|[^\\]*(?=\\\+?[a-z][a-z0-9]*\*)/gi
+const ATTRIBUTES = /\|[^\\|]*(?=\\\+?[a-z][a-z0-9]*\*)/gi
 
 // Character markers only style the text they wrap (`\bk Gênesis\bk*`, nested
 // `\+it`), so the opening marker with its delimiting space and the closing
