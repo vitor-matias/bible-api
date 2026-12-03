@@ -10,12 +10,14 @@ import * as path from "node:path"
 import { promisify } from "node:util"
 import {
   alignVerses,
+  fillDropped,
   type TimedWord,
   type VerseText,
 } from "../services/audio/alignVerses"
 import { findTemplate } from "../services/audio/jingle"
 import {
   type BookName,
+  beforeVoice,
   europeanTitle,
   findChapterEnd,
   findChapterOpening,
@@ -39,6 +41,7 @@ import {
   voiceOnset,
 } from "../services/audio/mais365"
 import { mapWithConcurrency } from "../util/concurrency"
+import { PRAYER_FIXES } from "./mais365Prayers"
 
 const FEED = "https://anchor.fm/s/fbcf8b30/podcast/rss"
 const API = process.env.API_ORIGIN ?? "https://biblia.capuchinhos.org"
@@ -96,6 +99,510 @@ const START_FIXES: Record<number, Record<string, number>> = {
   // sentence ends at 643.5 s, Esther 4's at 883.9 s.
   69: { "psa 102": 643.6 },
   277: { "pro 21": 884 },
+  // Provérbios 25 found at Sabedoria 8,18, which cost Sabedoria its last
+  // three verses (to «dizendo de todo o coração», 730.1 s).
+  306: { "pro 25": 730.2 },
+}
+
+// Verses timed from the pauses in the audio, by day and reading, where
+// Whisper's transcripts place them seconds off (Mateus 5's first beatitudes,
+// a litany's refrains, a list of names).
+const VERSE_FIXES: Record<number, Record<string, Record<number, number>>> = {
+  1: { "gen 1": { 1: 64.04 }, "psa 19": { 1: 579.46 } },
+  2: { "gen 4": { 24: 530.35, 25: 537.04 } },
+  3: { "gen 5": { 6: 104.06, 12: 140.54, 15: 159.87, 24: 215.67 } },
+  4: { "gen 9": { 23: 647.95 } },
+  5: {
+    "gen 11": { 11: 372.98, 27: 457.78, 28: 465.37 },
+    "gen 10": { 15: 162.2, 24: 217.56, 29: 243.16 },
+  },
+  6: { "job 2": { 4: 670.74 }, "job 1": { 20: 601.13 } },
+  7: { "gen 14": { 5: 102.21, 9: 145.3, 18: 234.5 }, "gen 15": { 20: 465.99 } },
+  8: { "gen 17": { 16: 358.3 } },
+  9: { "job 8": { 4: 873.07 }, "gen 19": { 14: 504.4 } },
+  11: { "gen 22": { 22: 251.1 }, "gen 23": { 19: 432.25 } },
+  13: {
+    "gen 26": { 26: 569.24 },
+    "job 15": { 1: 658.94 },
+    "job 16": { 1: 849.82 },
+    "gen 25": { 14: 159.77, 15: 163.16 },
+  },
+  14: { "gen 27": { 21: 216.95, 22: 225.29 } },
+  16: { "gen 31": { 36: 345.94 }, "gen 32": { 9: 592.53 } },
+  17: { "gen 34": { 30: 498.3 } },
+  18: { "gen 36": { 3: 334.43, 21: 515.89, 36: 627.54 } },
+  19: { "gen 37": { 33: 346.14 } },
+  23: { "job 36": { 20: 888.53, 21: 889.42 } },
+  24: { "gen 46": { 20: 494.16, 28: 556.99 } },
+  25: { "gen 47": { 28: 350.18 } },
+  26: {
+    "gen 50": { 20: 533.64 },
+    "job 42": { 17: 896.57 },
+    "gen 49": { 29: 299.89 },
+  },
+  28: { "lev 3": { 8: 553.88 }, "exo 3": { 16: 233.13 } },
+  29: { "lev 4": { 8: 673.7, 19: 776.83 } },
+  33: { "psa 50": { 1: 844.84 }, "exo 10": { 25: 337.54, 26: 345.69 } },
+  35: { "exo 14": { 6: 335.5 } },
+  37: {
+    "exo 18": { 1: 235.78, 2: 248.63, 5: 271.43, 12: 338.73 },
+    "psa 73": { 1: 598.34 },
+  },
+  38: { "exo 19": { 16: 213.81 } },
+  39: { "lev 14": { 13: 485.46 } },
+  41: { "exo 23": { 15: 172.33 } },
+  42: { "lev 17": { 8: 311.49 } },
+  43: {
+    "psa 119": { 1: 1045.09, 4: 1061.38 },
+    "exo 25": { 23: 224.01, 37: 347.65 },
+    "exo 26": { 10: 469.24 },
+  },
+  44: { "exo 28": { 1: 268.28 } },
+  45: { "psa 119": { 169: 1019.59 } },
+  46: { "psa 115": { 11: 944.68 }, "exo 30": { 24: 272.27 } },
+  47: { "psa 79": { 1: 867.4 } },
+  49: { "exo 36": { 1: 356.8 }, "lev 25": { 23: 861.87 } },
+  50: {
+    "psa 82": { 1: 1017.96 },
+    "exo 38": { 22: 471.73 },
+    "exo 37": { 1: 62.36 },
+  },
+  51: {
+    "exo 39": { 8: 130.13, 33: 323.9 },
+    "exo 40": { 31: 614.89 },
+    "psa 83": { 8: 1041.55 },
+  },
+  54: { "num 3": { 27: 261.06 }, "deu 3": { 3: 508.34 } },
+  55: { "deu 4": { 39: 923.9 }, "num 4": { 48: 493.84 } },
+  56: { "num 5": { 6: 95.61, 23: 276.29 }, "deu 5": { 18: 509.73 } },
+  58: { "psa 92": { 1: 1065.54 } },
+  59: { "num 8": { 2: 69, 20: 243.87 }, "num 9": { 9: 394.6 } },
+  60: { "deu 9": { 6: 432.13 } },
+  61: { "num 11": { 35: 431.85 } },
+  62: { "deu 11": { 8: 531.62, 26: 712.32 }, "num 13": { 29: 403.79 } },
+  64: { "num 15": { 24: 231.12 } },
+  65: { "deu 15": { 19: 594.05 } },
+  66: { "num 17": { 20: 230.83 }, "psa 98": { 1: 769.17 } },
+  67: { "deu 19": { 3: 441.82 }, "num 18": { 4: 98.29 } },
+  68: { "psa 100": { 1: 828.4 } },
+  71: { "num 23": { 11: 167.17, 27: 318.57 } },
+  73: { "num 26": { 33: 313.83, 35: 335.95 }, "deu 27": { 24: 831.18 } },
+  74: { "deu 28": { 20: 693.01 }, "num 27": { 14: 171.43, 15: 186.94 } },
+  75: { "num 30": { 15: 507.84 } },
+  76: { "num 31": { 17: 198.92 } },
+  77: { "num 32": { 38: 380.33 } },
+  79: { "deu 33": { 24: 478.23 } },
+  80: { "num 36": { 11: 479.21 }, "num 35": { 14: 176.06 } },
+  81: { "jos 2": { 1: 246.97 } },
+  82: { "jos 6": { 6: 282.68 }, "psa 125": { 4: 905.72 } },
+  84: {
+    "jos 10": { 1: 54.32, 3: 82.36, 22: 279.1 },
+    "jos 11": { 7: 567.96, 10: 598.07 },
+  },
+  85: {
+    "jos 12": { 23: 224.01, 24: 229.93 },
+    "jos 13": { 17: 398.71, 18: 405.09, 19: 408.22 },
+  },
+  86: {
+    "jos 18": {
+      23: 1036.83,
+      24: 1039.57,
+      25: 1046.43,
+      26: 1049.09,
+      27: 1052,
+      28: 1055.27,
+    },
+    "jos 15": {
+      22: 264.83,
+      23: 268.37,
+      26: 278.94,
+      27: 282.24,
+      28: 285.52,
+      32: 300.29,
+      34: 312.96,
+      36: 321.58,
+      37: 330.53,
+      38: 333.99,
+      41: 343.4,
+      44: 357.23,
+      51: 397.42,
+      54: 409.86,
+      56: 421.57,
+      57: 424.97,
+      59: 434.18,
+      62: 451.31,
+    },
+    "jos 17": { 3: 600.54 },
+  },
+  87: {
+    "jos 19": {
+      3: 73.73,
+      4: 77.88,
+      5: 81.38,
+      6: 85.71,
+      7: 92.23,
+      19: 189.93,
+      20: 193.3,
+      21: 196.58,
+      26: 231.74,
+      36: 310.51,
+      37: 313.1,
+      38: 316.04,
+      42: 344.46,
+      44: 351.27,
+      46: 358.97,
+    },
+    "jos 21": { 22: 699.96 },
+  },
+  88: { "jos 22": { 20: 272.43 }, "jos 24": { 9: 746.97 } },
+  89: {
+    "jdg 1": { 6: 98.27, 7: 106.6 },
+    "jdg 3": { 26: 885.05 },
+    "rut 1": { 3: 976.63 },
+  },
+  90: {
+    "jdg 4": { 13: 175.7 },
+    "rut 2": { 11: 700.03 },
+    "jdg 5": { 23: 510.21 },
+  },
+  91: { "jdg 8": { 29: 1105.97 }, "jdg 7": { 1: 483.12 } },
+  92: { "rut 4": { 19: 1378.09, 20: 1381.76 }, "jdg 9": { 26: 296.68 } },
+  93: {
+    "jdg 14": { 3: 449.45 },
+    "jdg 12": { 2: 64.35 },
+    "psa 146": { 1: 883.64 },
+  },
+  94: { "jdg 17": { 10: 541.47 } },
+  95: { "jdg 20": { 28: 680.62 } },
+  96: { "1sa 2": { 1: 322.33, 26: 555.44 } },
+  97: { "1sa 3": { 5: 84.22 } },
+  99: { "jhn 1": { 17: 160.81 } },
+  100: { "jhn 4": { 29: 257.63 } },
+  105: { "jhn 19": { 36: 372, 37: 377.74, 38: 383.33 } },
+  109: { "1sa 15": { 17: 208.05 } },
+  114: { "1sa 23": { 22: 249.94 } },
+  120: {
+    "1ch 1": {
+      10: 345.19,
+      16: 370.21,
+      18: 384.4,
+      20: 397.09,
+      21: 401.57,
+      23: 408.09,
+      30: 438.91,
+      31: 443.08,
+    },
+  },
+  121: {
+    "2sa 2": { 10: 136.62, 32: 330.99 },
+    "1ch 2": { 41: 575.5, 44: 593.77 },
+  },
+  122: {
+    "1ch 4": { 2: 602.33, 34: 830.84, 35: 834.92, 36: 840.75, 37: 847.87 },
+    "1ch 3": { 8: 467.31 },
+  },
+  123: {
+    "1ch 5": { 39: 479.85, 41: 487.16 },
+    "1ch 6": { 53: 814.28, 64: 881.9, 66: 892.55 },
+  },
+  124: {
+    "1ch 7": { 7: 325.1, 32: 528.74, 37: 557.34 },
+    "1ch 8": {
+      4: 604.07,
+      5: 606.77,
+      8: 622.24,
+      10: 634.53,
+      11: 640.07,
+      16: 662.81,
+      17: 666.69,
+      18: 670.11,
+      19: 674.4,
+      20: 676.22,
+      21: 678.88,
+      23: 685.66,
+      24: 687.95,
+      25: 690.95,
+      26: 694.41,
+      27: 697.67,
+      32: 721.97,
+      37: 751.31,
+    },
+    "2sa 5": { 15: 177.25, 16: 181.65 },
+  },
+  125: {
+    "1ch 9": { 5: 575.6, 14: 645.04, 15: 653.47, 17: 671.44 },
+    "2sa 6": { 21: 244.9 },
+  },
+  126: {
+    "1ch 11": { 27: 600.37, 29: 608.15, 46: 683.76 },
+    "2sa 8": { 13: 170.57, 17: 204.02 },
+  },
+  127: {
+    "1ch 12": { 5: 234.59, 6: 239.31, 7: 244.77 },
+    "2sa 9": { 6: 102.63, 8: 130.95 },
+  },
+  129: {
+    "1ch 15": { 19: 587.33, 20: 592.36, 21: 601.65 },
+    "psa 32": { 1: 693.53 },
+    "1ch 14": { 5: 347.74 },
+  },
+  131: {
+    "psa 35": { 6: 715.36, 7: 720.53, 13: 759.17, 16: 782.29, 17: 786.45 },
+  },
+  132: { "psa 14": { 1: 539.85, 6: 577.2 } },
+  134: { "1ch 21": { 28: 553.45 }, "2sa 16": { 16: 220.8 } },
+  135: { "2sa 17": { 1: 57.88, 15: 198.51 } },
+  136: {
+    "2sa 18": { 18: 229.94, 19: 246.97 },
+    "1ch 23": { 7: 447.67, 8: 450.71, 9: 456.72 },
+  },
+  137: { "2sa 19": { 25: 306.25 } },
+  139: { "2sa 21": { 4: 94.01, 22: 292.04 } },
+  140: { "1ch 27": { 25: 544.1 } },
+  141: { "2sa 23": { 26: 280.24, 27: 284.04, 29: 290.19, 34: 311.14 } },
+  142: { "psa 30": { 1: 657.64 } },
+  145: { "1ki 3": { 14: 202.05 } },
+  146: { "1ki 4": { 9: 109.02, 12: 126.29, 15: 154.87 } },
+  147: {
+    "1ki 5": { 6: 107.84 },
+    "2ch 7": { 15: 533.48 },
+    "2ch 8": { 18: 795.14 },
+  },
+  149: { "ecc 1": { 1: 551.45, 12: 630.11 } },
+  151: { "1ki 9": { 23: 271.47, 28: 316.68 } },
+  153: { "1ki 11": { 3: 86.62, 26: 307.4 } },
+  154: { "mrk 2": { 21: 555.8 }, "mrk 1": { 15: 152.83 } },
+  158: { "mrk 10": { 5: 465.94, 21: 570.84, 34: 699.93, 36: 717.94 } },
+  159: { "mrk 11": { 4: 80.32 } },
+  160: { "mrk 13": { 23: 218.22 }, "mrk 14": { 15: 440.75 } },
+  162: {
+    "2ch 11": { 9: 640, 10: 643.22 },
+    "1ki 12": { 12: 160.67, 25: 300.95, 31: 354.31 },
+  },
+  163: { "2ch 12": { 9: 499.11 } },
+  164: { "1ki 14": { 2: 61.43, 21: 286.22 } },
+  166: { "1ki 18": { 20: 462.26 }, "2ch 18": { 10: 883.23 } },
+  167: { "2ch 20": { 37: 1173.94 } },
+  168: { "1ki 21": { 3: 80.74, 20: 251.24 }, "2ch 22": { 8: 638.42 } },
+  169: { "1ki 22": { 11: 161.73 } },
+  170: { "2ki 1": { 2: 58.83 } },
+  171: { "2ki 2": { 5: 108.7 } },
+  172: { "2ch 26": { 19: 514.45 } },
+  173: { "2ch 28": { 20: 727.57 } },
+  174: { "2ki 5": { 1: 52.52, 11: 151.31 } },
+  175: {
+    "hos 5": { 8: 920.95 },
+    "2ki 6": { 26: 303.45 },
+    "hos 6": { 3: 1010.13, 8: 1053.66 },
+  },
+  176: { "2ki 8": { 12: 182.55 }, "psa 108": { 3: 827.89 } },
+  177: { "2ki 9": { 29: 408.71 }, "psa 109": { 23: 1087.46 } },
+  178: { "amo 1": { 13: 598.62 } },
+  179: { "2ki 12": { 7: 329.04, 22: 478.46 }, "amo 5": { 24: 862.99 } },
+  180: { "2ki 13": { 1: 57.12, 17: 218.73 } },
+  181: {
+    "2ki 15": {
+      2: 64.01,
+      14: 173.8,
+      16: 190.95,
+      20: 230.64,
+      25: 278.45,
+      30: 340.09,
+    },
+  },
+  182: { "2ki 16": { 7: 128.23 } },
+  183: { "2ki 17": { 3: 72.42 }, "mic 6": { 15: 737.02 } },
+  184: { "2ki 18": { 26: 332.14, 37: 449.76 } },
+  185: {
+    "2ch 30": { 19: 645.8, 20: 653.86, 21: 657.7 },
+    "2ki 19": { 36: 415.61 },
+  },
+  186: { "2ki 20": { 5: 95.17, 10: 153.63 } },
+  187: { "2ch 32": { 17: 474.14 } },
+  189: { "2ki 23": { 4: 101.15 }, "2ch 34": { 22: 740.04 } },
+  190: {
+    "2ki 24": { 5: 102.21, 8: 127.31, 12: 155.84, 15: 199.73 },
+    "2ch 35": { 9: 363.81, 11: 387.73 },
+  },
+  191: { "2ch 36": { 9: 447.98 }, "2ki 25": { 11: 159.57, 24: 298.42 } },
+  192: { "tob 1": { 3: 585.48 } },
+  193: { "pro 9": { 13: 851.57 } },
+  194: { "tob 5": { 9: 604.16 } },
+  196: { "tob 12": { 20: 1125.57 } },
+  197: { "tob 13": { 1: 458.64 } },
+  200: { "isa 20": { 5: 414.4 } },
+  201: { "isa 21": { 9: 125.02 } },
+  202: { "isa 23": { 2: 61.19 } },
+  204: { "isa 28": { 22: 259.19 } },
+  206: { "bar 1": { 12: 516.57 }, "isa 33": { 11: 287.64, 20: 357.56 } },
+  207: { "isa 36": { 11: 433.97, 22: 540.86 } },
+  208: { "bar 5": { 1: 616.92 } },
+  210: { "isa 42": { 17: 473.4 } },
+  213: { "isa 48": { 1: 211.8 } },
+  217: { "isa 55": { 10: 135.82 } },
+  221: { "isa 63": { 18: 232.26 } },
+  224: { "ezk 27": { 32: 473.21 } },
+  227: { "ezk 32": { 19: 685.01, 26: 749.98 } },
+  229: { "ezk 35": { 3: 648.98 } },
+  236: { "ezk 45": { 1: 516, 12: 638.57 } },
+  237: { "ezk 47": { 16: 573.34 } },
+  239: {
+    "dan 3": {
+      16: 498.09,
+      69: 867.92,
+      78: 917.12,
+      86: 963.52,
+      87: 969.26,
+      88: 976.08,
+    },
+  },
+  240: { "dan 5": { 27: 1103.89, 28: 1109.21 }, "dan 4": { 6: 473.53 } },
+  241: { "dan 7": { 13: 968.74 }, "jer 25": { 27: 389.93 } },
+  245: { "dan 14": { 35: 734.27, 37: 747.44 } },
+  246: { "jdt 2": { 14: 775.94, 22: 841.31 }, "jer 32": { 3: 73.42 } },
+  247: { "jdt 5": { 1: 825.29, 5: 868.26 } },
+  248: { "jdt 6": { 10: 688.16, 20: 788.31 } },
+  249: { "jer 38": { 1: 253.96, 24: 499.98 } },
+  250: { "jdt 10": { 21: 669.97 }, "jdt 11": { 1: 707.24 } },
+  251: {
+    "jdt 12": { 1: 462.52, 3: 481.43, 20: 644 },
+    "jdt 14": { 14: 1026.25 },
+  },
+  252: { "jer 43": { 7: 118.89 } },
+  254: { "lam 2": { 14: 678.71 }, "jer 48": { 23: 310.97, 24: 314.43 } },
+  255: { "lam 3": { 18: 970.49 } },
+  257: { "jer 52": { 16: 187.63 } },
+  258: { "mat 1": { 16: 144, 24: 220.3 }, "mat 2": { 2: 247.56 } },
+  259: { "mat 5": { 3: 66.31, 4: 71.27, 5: 74.55, 6: 77.59, 8: 86.82 } },
+  260: { "mat 10": { 31: 801.44 } },
+  261: { "mat 13": { 31: 902.71 } },
+  262: { "mat 15": { 1: 299.2 }, "mat 16": { 20: 744.19 } },
+  263: {
+    "mat 21": { 11: 918.88, 12: 924.28, 13: 936.13, 16: 957.96, 18: 977.16 },
+  },
+  266: { "mat 28": { 19: 625.39 } },
+  267: {
+    "ezr 2": { 48: 361.92, 49: 365.65, 50: 369.48, 51: 373.41 },
+    "hag 2": { 12: 757.12 },
+  },
+  268: { "ezr 4": { 4: 266.11 }, "zec 2": { 14: 780.63 } },
+  269: { "ezr 5": { 16: 200.79 } },
+  270: { "ezr 8": { 11: 381.22, 19: 458.27 } },
+  271: {
+    "ezr 10": {
+      2: 278.17,
+      36: 578.56,
+      37: 580.46,
+      39: 585.34,
+      40: 587.88,
+      41: 590.41,
+      42: 593.19,
+    },
+  },
+  272: { "zec 12": { 1: 395.82 } },
+  273: { "neh 3": { 13: 152.11 } },
+  275: { "neh 7": { 46: 436.62 } },
+  277: { "est 4": { 5: 528.87 } },
+  278: {
+    "neh 10": {
+      3: 63.65,
+      4: 65.89,
+      5: 68.6,
+      6: 70.86,
+      8: 76.6,
+      23: 127.64,
+      27: 136.34,
+      28: 139.01,
+    },
+  },
+  279: {
+    "neh 11": {
+      5: 102.14,
+      16: 197.32,
+      17: 203.87,
+      24: 262.69,
+      27: 282.96,
+      30: 290.8,
+      33: 309.64,
+      34: 311.76,
+    },
+  },
+  280: {
+    "neh 12": {
+      2: 54.55,
+      3: 56.87,
+      4: 59.57,
+      5: 62.31,
+      6: 65.12,
+      7: 68.16,
+      8: 76.18,
+      9: 85.89,
+      20: 134.74,
+    },
+    "est 9": { 9: 473.47 },
+  },
+  283: { "sir 6": { 3: 798.25 } },
+  284: { "1ma 3": { 15: 144.35 } },
+  285: { "1ma 4": { 22: 186.12 } },
+  287: { "1ma 6": { 17: 178.22 } },
+  288: { "1ma 7": { 7: 90.71, 8: 102.1, 28: 247.65 } },
+  290: { "sir 25": { 22: 933.21 } },
+  291: { "1ma 10": { 41: 350.72 } },
+  292: { "sir 29": { 8: 889.74 } },
+  296: { "1ma 15": { 1: 52.48, 32: 295.19, 41: 376.08 } },
+  297: { "pro 23": { 29: 778.6 } },
+  299: { "sir 42": { 15: 427.49 }, "sir 44": { 16: 809.27 } },
+  300: { "sir 45": { 6: 470.41, 23: 624.83 }, "sir 46": { 6: 716.51 } },
+  301: { "2ma 4": { 29: 307.88, 50: 504.87 } },
+  303: { "2ma 6": { 18: 201.65 } },
+  304: { "2ma 7": { 5: 89.88 } },
+  305: { "wis 5": { 6: 451.52 }, "wis 6": { 12: 661.79 } },
+  307: { "2ma 10": { 1: 48.27, 12: 148.36 } },
+  308: { "2ma 11": { 9: 123.98, 35: 325.5, 36: 330.73 } },
+  311: { "2ma 14": { 8: 121.18, 9: 131.14, 10: 142.38, 11: 147.3 } },
+  314: { "luk 3": { 34: 288.7 } },
+  316: { "luk 10": { 21: 675.21 } },
+  317: { "luk 11": { 40: 348.22 }, "luk 12": { 1: 471.06 } },
+  318: { "luk 15": { 28: 767.99 } },
+  319: { "luk 19": { 30: 791.21 } },
+}
+
+// Readings found to start after their heading had begun, cutting it
+// («Isaías 24» whole): just before its voice, heard in the audio.
+const HEADING_FIXES: Record<number, Record<string, number>> = {
+  76: { "deu 30": 467.18 },
+  150: { "1ki 8": 57.38 },
+  202: { "isa 24": 202.73 },
+  204: { "zep 1": 549.44 },
+  205: { "zep 3": 479.16 },
+  271: { "zec 10": 779.64 },
+  306: { "pro 25": 733.48 },
+  310: { "wis 16": 494.76 },
+  319: { "luk 19": 600.96 },
+  321: { "luk 23": 286.5 },
+}
+
+// A part's spoken title whose end fell before its chapter's number was said
+// («Provérbios 16» cut to «Provérbios»).
+const TITLE_END_FIXES: Record<number, Record<string, number>> = {
+  204: { "pro 11": 887.65 },
+  245: { "pro 16": 806.75 },
+}
+
+// Readings whose end was found wrong, heard in the audio: cut inside their
+// last word, or, the last four, just before the jingle they ran on past into
+// the reflection (its closing words quoted again, or Whisper looping on the
+// music), by up to six minutes.
+const END_FIXES: Record<number, Record<string, number>> = {
+  106: { "pro 6": 709.66 },
+  180: { "psa 124": 1158.15 },
+  196: { "pro 10": 1183.5 },
+  269: { "pro 20": 870.02 },
+  307: { "pro 25": 720.46 },
+  9: { "job 8": 969.85 },
+  26: { "job 42": 901.7 },
+  73: { "deu 27": 854.95 },
+  318: { "luk 14": 580.65 },
 }
 
 // A reading's name as printed, and the verse its link opens at, where its
@@ -189,21 +696,26 @@ const jingle = (() => {
   return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
 })()
 
-/** The pauses (0.4 s or more) in the 6 s from `from`, [start, end] each. */
+/**
+ * The pauses in the `length` s from `from`, [start, end] each: by default the
+ * 0.4 s or longer ones in 6 s, as after a heading.
+ */
 const pausesFrom = (
   guid: string,
   url: string,
   from: number,
+  length = 6,
+  quiet = "n=-35dB:d=0.4",
 ): [number, number][] => {
   // ffmpeg logs what it detects on stderr.
   const log = spawnSync(
     FFMPEG,
-    ["-v", "info", "-ss", String(from), "-t", "6"]
+    ["-v", "info", "-ss", String(from), "-t", String(length)]
       .concat(["-i", cachedAudio(guid) ?? url])
-      .concat(["-af", "silencedetect=n=-35dB:d=0.4", "-f", "null", "-"]),
-    { encoding: "utf8" },
+      .concat(["-af", `silencedetect=${quiet}`, "-f", "null", "-"]),
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   ).stderr
-  const starts = [...log.matchAll(/silence_start: ([\d.]+)/g)]
+  const starts = [...log.matchAll(/silence_start: (-?[\d.]+)/g)]
   const ends = [...log.matchAll(/silence_end: ([\d.]+)/g)]
   return ends.map((end, i) => [
     from + Number(starts[i]?.[1] ?? 0),
@@ -499,6 +1011,7 @@ type Transcript = {
   freshWords: () => Promise<TimedWord[]>
   jingleNear: (around: number, least?: number) => Promise<number | undefined>
   pausesFrom: (from: number) => [number, number][]
+  breaths: (from: number, to: number) => [number, number][]
   /** dB per ONSET_FRAME from `from`, for `seconds`. */
   levels: (from: number, seconds: number) => number[]
 }
@@ -575,7 +1088,13 @@ const alignReading = async (
     findReadingStart(transcript.segments, heard, chapter),
   )
   const align = (words: TimedWord[]) =>
-    alignVerses(words, verses, start, end, readFrom)
+    alignVerses(
+      fillDropped(words, transcript.segments),
+      verses,
+      start,
+      end,
+      readFrom,
+    )
   const first = align(transcript.words)
   // Words lost to a loop in Whisper's pass, or dropped from a stretch (Marcos
   // 1:1-3, the one word kept from it timed 4.5 s early): from a fresh one,
@@ -669,6 +1188,8 @@ const timeReading = async (
           report,
         )
   if (heard !== undefined && end === undefined) report("no end")
+  const heardEnd = END_FIXES[day]?.[`${bookId} ${chapter}`]
+  end = heardEnd ?? end
   const start =
     heard === undefined ? undefined : await pastJingle(transcript, heard)
   const aligned =
@@ -735,15 +1256,27 @@ const timeReading = async (
     title,
     url,
     start: start ?? null,
-    end: end ?? null,
+    end: heardEnd ?? end ?? null,
     ...(range && { range }),
-    ...(named && { titleStart: named.start, titleEnd: named.end }),
+    ...(named && {
+      titleStart: named.start,
+      titleEnd: TITLE_END_FIXES[day]?.[`${bookId} ${chapter}`] ?? named.end,
+    }),
     ...(aligned && {
-      verses: withStanzaLetter(
-        pastHeadingPause(
-          aligned.times,
-          heading,
-          transcript.pausesFrom(heading),
+      verses: beforeVoice(
+        withStanzaLetter(
+          pastHeadingPause(
+            aligned.times,
+            heading,
+            transcript.pausesFrom(heading),
+          ),
+        ).map(([number, time]): [number, number] => [
+          number,
+          VERSE_FIXES[day]?.[`${bookId} ${chapter}`]?.[number] ?? time,
+        ]),
+        transcript.breaths(
+          Math.max(0, heading - 1),
+          heardEnd ?? end ?? heading,
         ),
       ),
     }),
@@ -831,6 +1364,9 @@ const timeDay = async (
     jingleNear: (around: number, least?: number) =>
       jingleNear(guid, url, around, least),
     pausesFrom: (from: number) => pausesFrom(guid, url, from),
+    // Every breath of a reading, for where its verses' voices come in.
+    breaths: (from: number, to: number) =>
+      pausesFrom(guid, url, from, to - from, "n=-38dB:d=0.2"),
     levels: (from: number, seconds: number) =>
       levelsFrom(guid, url, from, seconds),
   }
@@ -933,6 +1469,8 @@ const timeDay = async (
       timed.start = Math.max(Math.min(before, timed.start), onset)
     }
   }
+  for (const { bookId, chapter, episode: timed } of planned)
+    timed.start = HEADING_FIXES[day]?.[`${bookId} ${chapter}`] ?? timed.start
   const lastEnd = planned.at(-1)?.episode.end
   if (lastEnd == null) run.problems.push(`Dia ${day}: no reflection start`)
   // The Magnificat that closes the day: where its voice comes in.
@@ -948,6 +1486,7 @@ const timeDay = async (
       said,
     )
   }
+  prayer = PRAYER_FIXES[day] ?? prayer
   console.log(`Dia ${day}: ${readings.length} readings`)
   return {
     day,
