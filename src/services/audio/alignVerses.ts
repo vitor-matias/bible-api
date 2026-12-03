@@ -1,4 +1,4 @@
-import { normalize } from "./mais365"
+import { normalize, type Segment } from "./mais365"
 
 /** A word the reader said, and when (seconds into the episode). */
 export type TimedWord = { start: number; text: string }
@@ -14,8 +14,42 @@ const MIN_ANCHORED = 0.5
 
 type Token = { verse: number; text: string }
 
+// A word and the next this far apart: its time is off, not a pause.
+const STRAY_GAP = 2.5
+
 const tokens = (text: string): string[] =>
   normalize(text).split(" ").filter(Boolean)
+
+/**
+ * The word pass, with the stretches it dropped (Lucas 11:40-42) taken from the
+ * segment pass, which keeps them: each segment with under half its words
+ * timed is filled with its own, placed within it by the letters before them.
+ */
+export const fillDropped = (
+  words: TimedWord[],
+  segments: Segment[],
+): TimedWord[] => {
+  let filled = words
+  for (const [i, segment] of segments.entries()) {
+    const said = segment.text.trim().split(/\s+/)
+    const end = segment.end ?? segments[i + 1]?.start ?? segment.start
+    const within = (word: TimedWord) =>
+      word.start >= segment.start - 0.5 && word.start < end + 0.5
+    if (filled.filter(within).length >= said.length / 2) continue
+    const length = said.join(" ").length + 1
+    let before = 0
+    const own = said.map((text) => {
+      const start = segment.start + ((end - segment.start) * before) / length
+      before += text.length + 1
+      return { start, text }
+    })
+    filled = [
+      ...filled.filter((w) => w.start < segment.start || w.start >= end),
+      ...own,
+    ].sort((a, b) => a.start - b.start)
+  }
+  return filled
+}
 
 /**
  * The longest common subsequence of two word lists, as pairs of indices:
@@ -105,7 +139,12 @@ export const alignVerses = (
       const j = matched[i]
       const next = matched[i + 1]
       if (j >= 0 && next === j + 1 && expected[i + 1]?.verse === v) {
-        return spokenWords[j].start - (i - firstWord[v]) * SECONDS_PER_WORD
+        // «Contudo,» timed 3.7 s before the «no» after it: from the second.
+        const stray = spokenWords[next].start - spokenWords[j].start > STRAY_GAP
+        const k = stray ? 1 : 0
+        return (
+          spokenWords[j + k].start - (i + k - firstWord[v]) * SECONDS_PER_WORD
+        )
       }
     }
     return undefined

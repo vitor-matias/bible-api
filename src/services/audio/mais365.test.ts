@@ -3,6 +3,7 @@ import { describe, it } from "node:test"
 import {
   arabicTail,
   type BookName,
+  beforeVoice,
   europeanTitle,
   findChapterEnd,
   findChapterOpening,
@@ -633,6 +634,42 @@ describe("findReadingStart", () => {
 
   it("keeps the heading's start for another chapter's number", () => {
     assert.equal(findReadingStart(segments, 49.76, 2), 49.76)
+  })
+})
+
+describe("beforeVoice", () => {
+  const pauses: [number, number][] = [
+    [50.8, 51.5],
+    [60.2, 60.25],
+    [70, 71],
+  ]
+
+  // Verses 1 and 2 timed into their first syllable, 3 further on mid-speech.
+  it("moves a verse timed just into the voice to just before it", () => {
+    assert.deepEqual(
+      beforeVoice(
+        [
+          [1, 51.64],
+          [2, 60.4],
+          [3, 71.8],
+        ],
+        pauses,
+      ),
+      [
+        [1, 51.4],
+        // A pause shorter than the lead: from its start.
+        [2, 60.2],
+        [3, 71.8],
+      ],
+    )
+  })
+
+  it("leaves one already before the voice, or that would pass the verse before", () => {
+    const early: [number, number][] = [
+      [1, 70.95],
+      [2, 71.2],
+    ]
+    assert.deepEqual(beforeVoice(early, pauses), early)
   })
 })
 

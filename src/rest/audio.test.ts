@@ -55,6 +55,7 @@ describe("audio controller", () => {
   for (const [day, from, to, heard] of [
     [69, "deu/22", "psa/102", 643.5],
     [277, "est/4", "pro/21", 883.9],
+    [306, "wis/8", "pro/25", 730.1],
     [315, "luk/6", "luk/7", 431.5],
   ] as const) {
     it(`keeps ${from}'s last sentence in it on Dia ${day}`, () => {
@@ -65,6 +66,53 @@ describe("audio controller", () => {
       assert.ok(after?.start != null && after.start >= before.end)
     })
   }
+
+  it("starts a reading at its heading, not inside it", () => {
+    const { chapters } = loadData()
+    for (const [day, key, start] of [
+      [150, "1ki/8", 57.38],
+      [202, "isa/24", 202.73],
+      [205, "zep/3", 479.16],
+      [321, "luk/23", 286.5],
+    ] as const)
+      assert.equal(chapters[key]?.find((e) => e.day === day)?.start, start)
+  })
+
+  it("starts the Magnificat at its words, after the reflection", () => {
+    const { days } = loadData()
+    for (const [day, prayer] of [
+      [6, 1169.16],
+      [116, 934.9],
+    ] as const)
+      assert.equal(days.find((d) => d.day === day)?.prayer, prayer)
+    for (const d of days)
+      if (d.prayer != null) assert.ok(d.prayer > d.reflection)
+  })
+
+  // Each ran on into the day's reflection, by up to six minutes.
+  it("ends a day's last reading where its text does", () => {
+    const { chapters, days } = loadData()
+    for (const [day, key, end] of [
+      [180, "psa/124", 1158.15],
+      [196, "pro/10", 1183.5],
+      [269, "pro/20", 870.02],
+      [307, "pro/25", 720.46],
+    ] as const) {
+      const reading = chapters[key]?.find((e) => e.day === day)
+      assert.equal(reading?.end, end)
+      assert.ok(reading?.verses?.every(([, at]) => at < end))
+      assert.equal(days.find((d) => d.day === day)?.reflection, end)
+    }
+  })
+
+  it("times Mateus 5's first beatitudes as heard on Dia 259", () => {
+    const five = loadData().chapters["mat/5"]?.find((e) => e.day === 259)
+    const at = new Map(five?.verses)
+    assert.deepEqual(
+      [4, 5, 6, 8].map((verse) => at.get(verse)),
+      [71.27, 74.55, 77.59, 86.82],
+    )
+  })
 })
 
 describe("plan controllers", () => {

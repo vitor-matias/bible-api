@@ -476,6 +476,35 @@ export const losesWords = (
  * pause of 0.4 s or more that starts within 3 s; verse 1 ends up 0.1 s
  * before that pause ends, if it was earlier and verse 2 is later still.
  */
+// How far after the voice a verse's time may be and still be its first word's,
+// and how far before the voice it starts then.
+const LATE_REACH = 0.4
+const LEAD = 0.1
+
+/**
+ * Each verse timed just after a pause ends, moved just before it: Whisper's
+ * and the aligner's times fall about 0.1 s into the first syllable, which
+ * playing from the verse cut («(Ha)dad», «(An)tíoco»). Never back to the
+ * verse before.
+ */
+export const beforeVoice = (
+  verses: [number, number][],
+  pauses: [number, number][],
+): [number, number][] => {
+  let last = 0
+  return verses.map(([number, time]) => {
+    const pause = pauses.filter(([, to]) => to <= time).at(-1)
+    let at = time
+    if (pause && time - pause[1] <= LATE_REACH) {
+      const early = Math.max(pause[0], pause[1] - LEAD)
+      const rounded = Math.round(early * 100) / 100
+      if (rounded > last) at = rounded
+    }
+    last = at
+    return [number, at]
+  })
+}
+
 export const pastHeadingPause = (
   verses: [number, number][],
   start: number,
