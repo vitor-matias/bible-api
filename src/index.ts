@@ -214,8 +214,9 @@ async function reembedFailedChapters(): Promise<void> {
 
 // Loads the Bible data into Redis. Skips the import when data is already stored
 // and the source files hash as they did then, and replaces only the changed
-// books when it can (see importFiles), unless started with --reimport. Resolves to the state of
-// the semantic index; re-embedding failed chapters is left to the caller.
+// books when it can (see importFiles), unless started with --reimport.
+// Resolves to the state of the semantic index; re-embedding failed chapters is
+// left to the caller.
 async function loadFilesIntoMemory(): Promise<ImportOutcome> {
   const start = Date.now()
   const filePath = process.env.PATH_TO_TEXTS as string
