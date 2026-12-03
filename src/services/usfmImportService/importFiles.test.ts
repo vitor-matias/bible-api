@@ -41,6 +41,8 @@ const EDITED = {
   ...ORIGINAL,
   "00_Intro.usfm": intro("Depois."),
   "01_GEN.usfm": book("GEN", "\\c 1\n\\s1 Principio\n\\p\n\\v 1 outro\n"),
+  // The second book: its position, and so its searchId, must be kept.
+  "02_EXO.usfm": book("EXO", "\\c 1\n\\p\n\\v 1 cinco\n"),
 }
 
 const write = (dir: string, corpus: Record<string, string>) => {
@@ -49,15 +51,29 @@ const write = (dir: string, corpus: Record<string, string>) => {
   }
 }
 
+const dirs: string[] = []
+after(() => {
+  for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true })
+})
+
 const run = async (
   fake: ReturnType<typeof createFakeRedis>,
   corpus: Record<string, string>,
   changed?: string[],
 ) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "import-"))
+  dirs.push(dir)
   write(dir, corpus)
   const files = Object.keys(corpus).sort()
-  const embeddings = createTaskPool(2)
+  const pool = createTaskPool(2)
+  // While a partial run is storing, nothing may pass for complete data.
+  const embeddings: typeof pool = {
+    ...pool,
+    submit: (task) => {
+      assert.equal(fake.strings.has(COMPLETE), false)
+      pool.submit(task)
+    },
+  }
   let flushed = 0
   await importFiles(fake.client, {
     dir,
@@ -73,7 +89,6 @@ const run = async (
   await embeddings.drain()
   await fake.client.hSet(FILE_HASHES_KEY, hashFiles(dir, files))
   await fake.client.set(COMPLETE, "1")
-  fs.rmSync(dir, { recursive: true })
   return flushed
 }
 
@@ -102,11 +117,15 @@ describe("importFiles", () => {
     await fake.client.sAdd("embeddingFailures", "gen:2")
     const before = stub.requests.length
 
-    const flushed = await run(fake, EDITED, ["00_Intro.usfm", "01_GEN.usfm"])
+    const flushed = await run(fake, EDITED, [
+      "00_Intro.usfm",
+      "01_GEN.usfm",
+      "02_EXO.usfm",
+    ])
 
     assert.equal(flushed, 0)
-    // One chapter left in the one changed book: one embedding request.
-    assert.equal(stub.requests.length - before, 1)
+    // One chapter in each changed book: two embedding requests.
+    assert.equal(stub.requests.length - before, 2)
     assert.deepEqual(snapshot(fake), snapshot(expected))
   })
 

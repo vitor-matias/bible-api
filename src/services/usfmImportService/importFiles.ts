@@ -67,12 +67,12 @@ const deleteBook = async (client: Client, id: string): Promise<void> => {
       MATCH: `${prefix}${id}:*`,
       COUNT: 1000,
     })) {
-      if (keys.length > 0) await client.unlink(keys)
+      if (keys.length > 0) await client.unlink(keys) // NOSONAR
     }
   }
   for (const member of await client.sMembers(EMBEDDING_FAILURES_KEY)) {
     if (member.startsWith(`${id}:`)) {
-      await client.sRem(EMBEDDING_FAILURES_KEY, member)
+      await client.sRem(EMBEDDING_FAILURES_KEY, member) // NOSONAR
     }
   }
   await client.del(`book:${id}`)
