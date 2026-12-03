@@ -49,6 +49,16 @@ describe("audio controller", () => {
       for (const e of episodes) assert.match(e.url, /^https:\/\/anchor\.fm\//)
     }
   })
+
+  // Dia 315: Lucas 6 ends after «E foi grande a sua ruína» (431.5 s), and
+  // Lucas 7 starts at «Lucas 7», not 2 s earlier, with that sentence.
+  it("keeps Lucas 6's last sentence in Lucas 6 on Dia 315", () => {
+    const { chapters } = loadData()
+    const six = chapters["luk/6"]?.find((e) => e.day === 315)
+    const seven = chapters["luk/7"]?.find((e) => e.day === 315)
+    assert.ok(six?.end != null && six.end >= 431.5)
+    assert.ok(seven?.start != null && seven.start >= six.end)
+  })
 })
 
 describe("plan controllers", () => {
