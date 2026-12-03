@@ -54,6 +54,7 @@ test("planImport reimports when a file changed", async (t) => {
   const dir = setup(t)
   const plan = await planImport(client(true, { "a.usfm": "old" }), opts(dir))
   assert.deepEqual(plan?.files, ["a.usfm"])
+  assert.deepEqual(plan?.changed, ["a.usfm"])
 })
 
 test("planImport keeps loaded data when the import cannot run", async (t) => {
