@@ -22,7 +22,8 @@ type BookUpdate = {
 // The changed books can be replaced in place only while every book keeps its
 // position, which numbers its verses: the files must yield exactly the stored
 // "books" list. Anything else (a book added, removed, renamed out of order, a
-// new \id) resolves to undefined, and so does a repeated id.
+// new \id) resolves to undefined, and so do a repeated id and one that would
+// act as a pattern in deleteBook's SCAN.
 const planBookUpdate = async (
   client: Client,
   dir: string,
@@ -48,6 +49,7 @@ const planBookUpdate = async (
   const stored = await client.lRange("books", 0, -1)
   const inPlace =
     new Set(ids).size === ids.length &&
+    !ids.some((id) => /[*?[\]\\]/.test(id)) &&
     JSON.stringify(ids) === JSON.stringify(stored)
   return inPlace ? update : undefined
 }

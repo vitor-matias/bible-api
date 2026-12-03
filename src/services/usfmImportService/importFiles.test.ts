@@ -32,9 +32,11 @@ const ORIGINAL = {
   "00_Intro.usfm": intro("Antes."),
   "01_GEN.usfm": book(
     "GEN",
-    "\\c 1\n\\s1 Origem\n\\p\n\\v 1 um\n\\v 2 dois\n\\c 2\n\\p\n\\v 1 tres\n",
+    "\\c 1\n\\s1 Origem\n\\p\n\\v 1 um\n\\v 2 dois\n\\c 2\n\\s1 Fim\n\\p\n\\v 1 tres\n",
   ),
   "02_EXO.usfm": book("EXO", "\\c 1\n\\p\n\\v 1 quatro\n"),
+  // Never edited: a partial run must leave it alone.
+  "03_NUM.usfm": book("NUM", "\\c 1\n\\p\n\\v 1 seis\n"),
 }
 // A new heading and verse text, a verse and a chapter gone, a new intro.
 const EDITED = {
@@ -124,7 +126,7 @@ describe("importFiles", () => {
     ])
 
     assert.equal(flushed, 0)
-    // One chapter in each changed book: two embedding requests.
+    // One chapter in each changed book, none for the unchanged one.
     assert.equal(stub.requests.length - before, 2)
     assert.deepEqual(snapshot(fake), snapshot(expected))
   })
@@ -134,10 +136,23 @@ describe("importFiles", () => {
     await run(fake, ORIGINAL)
     const added = {
       ...ORIGINAL,
-      "03_LEV.usfm": book("LEV", "\\c 1\n\\v 1 a\n"),
+      "04_LEV.usfm": book("LEV", "\\c 1\n\\v 1 a\n"),
     }
 
-    assert.equal(await run(fake, added, ["03_LEV.usfm"]), 1)
-    assert.deepEqual(fake.lists.get("books"), ["gen", "exo", "lev"])
+    assert.equal(await run(fake, added, ["04_LEV.usfm"]), 1)
+    assert.deepEqual(fake.lists.get("books"), ["gen", "exo", "num", "lev"])
+  })
+
+  it("reimports everything when an id is repeated or not safe to scan", async () => {
+    for (const id of ["GEN", "EXO [x]"]) {
+      const corpus = {
+        "01_GEN.usfm": book("GEN", "\\c 1\n\\v 1 a\n"),
+        "02_B.usfm": book(id, "\\c 1\n\\v 1 b\n"),
+      }
+      const fake = createFakeRedis()
+      await run(fake, corpus)
+
+      assert.equal(await run(fake, corpus, ["02_B.usfm"]), 1, id)
+    }
   })
 })
