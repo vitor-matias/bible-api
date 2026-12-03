@@ -155,4 +155,16 @@ describe("importFiles", () => {
       assert.equal(await run(fake, corpus, ["02_B.usfm"]), 1, id)
     }
   })
+
+  it("leaves no hash behind for a removed file", async () => {
+    const fake = createFakeRedis()
+    await run(fake, ORIGINAL)
+    const { "00_Intro.usfm": _, ...removed } = ORIGINAL
+
+    assert.equal(await run(fake, removed, ["00_Intro.usfm"]), 0)
+
+    const stored = await fake.client.hGetAll(FILE_HASHES_KEY)
+    assert.deepEqual(Object.keys(stored).sort(), Object.keys(removed).sort())
+    assert.equal(fake.lists.has("intros"), false)
+  })
 })
