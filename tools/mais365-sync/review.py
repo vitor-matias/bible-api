@@ -23,8 +23,13 @@ RUN_ON = 8
 PER_PAGE = 52
 
 
+def timed(plan):
+    """The readings with both verses and an end: a re-run may take either from one aligned before."""
+    return {k: t for k, t in readings(plan).items() if t.get("verses") and t.get("end") is not None}
+
+
 def differences(plan, rows):
-    timings = readings(plan)
+    timings = timed(plan)
     out = []
     for key, row in rows.items():
         if key not in timings:
@@ -66,6 +71,9 @@ def judged():
     plan, rows, guids = data(), aligned(), episodes()
     found = differences(plan, rows)
     timings = readings(plan)
+    # Missing episodes fetched one at a time first: two threads would write one file.
+    for url in {timings[d[:2]]["url"] for d in found}:
+        audio(guids, url)
     with ThreadPoolExecutor(8) as pool:
         verdicts = list(pool.map(lambda d: judge(guids, timings, d), found))
     return plan, rows, guids, list(zip(found, verdicts))
@@ -75,7 +83,7 @@ def report():
     plan, rows, _, found = judged()
     for verdict in ("aligner", "data", "listen"):
         print(verdict, sum(v == verdict for _, v in found))
-    for key, timing in readings(plan).items():
+    for key, timing in timed(plan).items():
         if key in rows:
             at, score = rows[key]["res"]["end"]
             if (at > timing["end"] + CUT and score >= 0.6) or timing["end"] - at > RUN_ON:
@@ -180,6 +188,8 @@ if __name__ == "__main__":
     parser.add_argument("file", nargs="?")
     args = parser.parse_args()
     if args.command == "apply":
+        if not args.file:
+            parser.error("apply needs FILE")
         apply(args.file)
     else:
         {"report": report, "pages": pages}[args.command]()
