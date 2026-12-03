@@ -20,6 +20,8 @@ export const storeBook = async (
   usfmBook: USFMBook,
   sourceFile: string,
   embeddings: TaskPool,
+  // Set when replacing a stored book: it is already in the "books" list.
+  position?: number,
 ): Promise<void> => {
   const bookId = getBookId(usfmBook)?.toLowerCase()
 
@@ -30,7 +32,7 @@ export const storeBook = async (
     return
   }
 
-  const bookCount = await client.rPush("books", bookId)
+  const bookCount = position ?? (await client.rPush("books", bookId))
 
   const bookName = getBookHeader(usfmBook, "toc1")
   const bookShortName = getBookHeader(usfmBook, "toc2")

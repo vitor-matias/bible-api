@@ -34,8 +34,9 @@ export const createFakeRedis = (
   }
   const sRem = (key: string, member: string) =>
     sets.get(key)?.delete(member) ? 1 : 0
-  const del = (key: string) =>
-    [json, strings, sets, hashes, lists].filter((store) => store.delete(key))
+  const stores = [json, strings, sets, hashes, lists]
+  const del = (keys: string | string[]) =>
+    [keys].flat().filter((key) => stores.filter((s) => s.delete(key)).length)
       .length
 
   const client = {
@@ -89,7 +90,7 @@ export const createFakeRedis = (
       hSet(key, { [field]: String(value) })
       return value
     },
-    del: async (key: string) => del(key),
+    del: async (keys: string | string[]) => del(keys),
     incr: async (key: string) => {
       const value = Number(strings.get(key) ?? 0) + 1
       strings.set(key, String(value))
@@ -100,12 +101,11 @@ export const createFakeRedis = (
     // One batch per call, matching only a trailing-"*" prefix pattern.
     scanIterator: async function* ({ MATCH }: { MATCH: string }) {
       const prefix = MATCH.replace(/\*$/, "")
-      yield [...hashes.keys(), ...strings.keys()].filter((key) =>
-        key.startsWith(prefix),
-      )
+      yield stores
+        .flatMap((store) => [...store.keys()])
+        .filter((key) => key.startsWith(prefix))
     },
-    unlink: async (keys: string[]) =>
-      keys.filter((key) => strings.delete(key) || hashes.delete(key)).length,
+    unlink: async (keys: string[]) => del(keys),
     moduleList: async () => moduleList(),
     multi: () => {
       const queued: (() => number)[] = []

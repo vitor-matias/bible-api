@@ -1,0 +1,124 @@
+import assert from "node:assert/strict"
+import * as fs from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
+import { after, before, describe, it } from "node:test"
+import { createFakeRedis } from "../../testing/fakeRedis"
+import { startVoyageStub } from "../../testing/voyageStub"
+import { createTaskPool } from "../../util/concurrency"
+import { FILE_HASHES_KEY, hashFiles } from "../../util/fileHashes"
+import { importFiles } from "./importFiles"
+
+const COMPLETE = "importComplete:test"
+
+let stub: Awaited<ReturnType<typeof startVoyageStub>>
+
+before(async () => {
+  stub = await startVoyageStub()
+  process.env.VOYAGE_API_KEY = "al-test"
+  process.env.VOYAGE_BASE_URL = stub.url
+})
+
+after(async () => {
+  await stub.close()
+})
+
+const book = (id: string, body: string) =>
+  `\\id ${id}\n\\toc1 Livro ${id}\n${body}`
+const intro = (text: string) =>
+  `\\id FRT\n\\toc1 Geral\n\\imt1 Geral\n\\ip ${text}\n`
+
+const ORIGINAL = {
+  "00_Intro.usfm": intro("Antes."),
+  "01_GEN.usfm": book(
+    "GEN",
+    "\\c 1\n\\s1 Origem\n\\p\n\\v 1 um\n\\v 2 dois\n\\c 2\n\\p\n\\v 1 tres\n",
+  ),
+  "02_EXO.usfm": book("EXO", "\\c 1\n\\p\n\\v 1 quatro\n"),
+}
+// A new heading and verse text, a verse and a chapter gone, a new intro.
+const EDITED = {
+  ...ORIGINAL,
+  "00_Intro.usfm": intro("Depois."),
+  "01_GEN.usfm": book("GEN", "\\c 1\n\\s1 Principio\n\\p\n\\v 1 outro\n"),
+}
+
+const write = (dir: string, corpus: Record<string, string>) => {
+  for (const [file, content] of Object.entries(corpus)) {
+    fs.writeFileSync(path.join(dir, file), content)
+  }
+}
+
+const run = async (
+  fake: ReturnType<typeof createFakeRedis>,
+  corpus: Record<string, string>,
+  changed?: string[],
+) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "import-"))
+  write(dir, corpus)
+  const files = Object.keys(corpus).sort()
+  const embeddings = createTaskPool(2)
+  let flushed = 0
+  await importFiles(fake.client, {
+    dir,
+    files,
+    changed,
+    completeKey: COMPLETE,
+    embeddings,
+    flush: async () => {
+      flushed++
+      for (const store of stores(fake)) store.clear()
+    },
+  })
+  await embeddings.drain()
+  await fake.client.hSet(FILE_HASHES_KEY, hashFiles(dir, files))
+  await fake.client.set(COMPLETE, "1")
+  fs.rmSync(dir, { recursive: true })
+  return flushed
+}
+
+const stores = (fake: ReturnType<typeof createFakeRedis>) => [
+  fake.json,
+  fake.strings,
+  fake.hashes,
+  fake.sets,
+  fake.lists,
+]
+// A set emptied by SREM no longer exists in Redis.
+const snapshot = (fake: ReturnType<typeof createFakeRedis>) =>
+  stores(fake).map((store) =>
+    Object.fromEntries(
+      [...store].filter(([, v]) => !(v instanceof Set && v.size === 0)),
+    ),
+  )
+
+describe("importFiles", () => {
+  it("replaces only the changed books, matching a full import", async () => {
+    const expected = createFakeRedis()
+    await run(expected, EDITED)
+
+    const fake = createFakeRedis()
+    await run(fake, ORIGINAL)
+    await fake.client.sAdd("embeddingFailures", "gen:2")
+    const before = stub.requests.length
+
+    const flushed = await run(fake, EDITED, ["00_Intro.usfm", "01_GEN.usfm"])
+
+    assert.equal(flushed, 0)
+    // One chapter left in the one changed book: one embedding request.
+    assert.equal(stub.requests.length - before, 1)
+    assert.deepEqual(snapshot(fake), snapshot(expected))
+  })
+
+  it("reimports everything when the list of books changes", async () => {
+    const fake = createFakeRedis()
+    await run(fake, ORIGINAL)
+    const added = {
+      ...ORIGINAL,
+      "03_LEV.usfm": book("LEV", "\\c 1\n\\v 1 a\n"),
+    }
+
+    assert.equal(await run(fake, added, ["03_LEV.usfm"]), 1)
+    assert.deepEqual(fake.lists.get("books"), ["gen", "exo", "lev"])
+  })
+})

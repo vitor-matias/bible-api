@@ -1,4 +1,3 @@
-import * as path from "node:path"
 import cors from "cors"
 import express from "express"
 import helmet from "helmet"
@@ -10,10 +9,9 @@ import {
   remindersDbOptions,
   startReminderScheduler,
 } from "./services/reminders/reminders"
+import { importFiles } from "./services/usfmImportService/importFiles"
 import { planImport } from "./services/usfmImportService/planImport"
-import { readBook } from "./services/usfmImportService/readBook"
 import { retryFailedEmbeddings } from "./services/usfmImportService/retryEmbeddings"
-import { storeBook } from "./services/usfmImportService/storeBook"
 import { EMBEDDING_FAILURES_KEY } from "./services/usfmImportService/storeChapter"
 import { generateQueryEmbedding } from "./services/voyage/embeddings"
 import { createTaskPool } from "./util/concurrency"
@@ -214,9 +212,9 @@ async function reembedFailedChapters(): Promise<void> {
   }
 }
 
-// Loads the Bible data into Redis. Skips the destructive flush and costly
-// embedding regeneration when data is already stored and the source files hash
-// as they did then, unless started with --reimport. Resolves to the state of
+// Loads the Bible data into Redis. Skips the import when data is already stored
+// and the source files hash as they did then, and replaces only the changed
+// books when it can (see importFiles), unless started with --reimport. Resolves to the state of
 // the semantic index; re-embedding failed chapters is left to the caller.
 async function loadFilesIntoMemory(): Promise<ImportOutcome> {
   const start = Date.now()
@@ -241,23 +239,19 @@ async function loadFilesIntoMemory(): Promise<ImportOutcome> {
     // served: the last start may have been stopped after writing the
     // completion marker but before its own index check finished.
     if (!plan) return "indexUnverified"
-    const { files, fileHashes } = plan
-
-    // flushDatabase also clears any stale completion marker and the record of
-    // chapters whose embeddings failed.
-    await flushDatabase()
 
     // Books are stored one at a time, in order (their position numbers the
     // verses), while chapter embedding calls run behind them in the pool.
     const embeddings = createTaskPool(EMBEDDING_CONCURRENCY)
     try {
-      // Sequential on purpose: each book's position in the "books" list
-      // numbers its verses, so books must be stored in file order.
-      for (const file of files) {
-        console.log(file)
-        const bibleData = await readBook(path.join(filePath, file)) // NOSONAR
-        await storeBook(client, bibleData, file, embeddings) // NOSONAR
-      }
+      await importFiles(client, {
+        dir: filePath,
+        files: plan.files,
+        changed: plan.changed,
+        completeKey: IMPORT_COMPLETE_KEY,
+        flush: flushDatabase,
+        embeddings,
+      })
     } catch (error) {
       // Let in-flight embedding calls settle before the client is closed
       // under them; the storage error is the one worth reporting.
@@ -273,7 +267,7 @@ async function loadFilesIntoMemory(): Promise<ImportOutcome> {
     // are re-embedded (now, in the background, and on later starts) instead of
     // flushing and reimporting everything. The hashes go in first: a crash
     // between the two writes leaves no marker, so the next start reimports.
-    await client.hSet(FILE_HASHES_KEY, fileHashes)
+    await client.hSet(FILE_HASHES_KEY, plan.fileHashes)
     await client.set(IMPORT_COMPLETE_KEY, "1")
     // Again now it's done: another process on this Redis may have cached
     // responses (the catalog, its hash) read from the partial data meanwhile.

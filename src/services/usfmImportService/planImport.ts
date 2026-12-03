@@ -5,7 +5,12 @@ type PlanClient = {
   hGetAll(key: string): Promise<Record<string, string>>
 }
 
-export type ImportPlan = { files: string[]; fileHashes: Record<string, string> }
+export type ImportPlan = {
+  files: string[]
+  fileHashes: Record<string, string>
+  // Absent when everything must be imported.
+  changed?: string[]
+}
 
 // Decides, before anything is touched, whether a start imports. Resolves to
 // the files to import, or to undefined when the stored data is kept and
@@ -58,5 +63,6 @@ export const planImport = async (
     )
   }
 
-  return { files: source.files, fileHashes: source.fileHashes }
+  const { files, fileHashes, changed } = source
+  return { files, fileHashes, changed }
 }
