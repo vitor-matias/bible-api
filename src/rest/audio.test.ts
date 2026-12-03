@@ -50,15 +50,21 @@ describe("audio controller", () => {
     }
   })
 
-  // Dia 315: Lucas 6 ends after «E foi grande a sua ruína» (431.5 s), and
-  // Lucas 7 starts at «Lucas 7», not 2 s earlier, with that sentence.
-  it("keeps Lucas 6's last sentence in Lucas 6 on Dia 315", () => {
-    const { chapters } = loadData()
-    const six = chapters["luk/6"]?.find((e) => e.day === 315)
-    const seven = chapters["luk/7"]?.find((e) => e.day === 315)
-    assert.ok(six?.end != null && six.end >= 431.5)
-    assert.ok(seven?.start != null && seven.start >= six.end)
-  })
+  // The next heading was found seconds early, taking the last sentence with
+  // it: each reading ends after that sentence, the next one starts after it.
+  for (const [day, from, to, heard] of [
+    [69, "deu/22", "psa/102", 643.5],
+    [277, "est/4", "pro/21", 883.9],
+    [315, "luk/6", "luk/7", 431.5],
+  ] as const) {
+    it(`keeps ${from}'s last sentence in it on Dia ${day}`, () => {
+      const { chapters } = loadData()
+      const before = chapters[from]?.find((e) => e.day === day)
+      const after = chapters[to]?.find((e) => e.day === day)
+      assert.ok(before?.end != null && before.end >= heard)
+      assert.ok(after?.start != null && after.start >= before.end)
+    })
+  }
 })
 
 describe("plan controllers", () => {
