@@ -65,7 +65,9 @@ const deleteBook = async (client: Client, id: string): Promise<void> => {
     EMBEDDING_KEY_PREFIX,
   ]
   for (const prefix of prefixes) {
+    // Sequential on purpose: one keyspace scan at a time.
     for await (const keys of client.scanIterator({
+      // NOSONAR
       MATCH: `${prefix}${id}:*`,
       COUNT: 1000,
     })) {
