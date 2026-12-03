@@ -44,8 +44,10 @@ export const makeClientGetter = (
       connecting ??= client.connect().finally(() => {
         connecting = undefined
       })
-      await connecting
     }
+    // Outside the check above: connect() marks the client open at once, long
+    // before it can take commands.
+    await connecting
     return client
   }
 }
