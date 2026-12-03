@@ -89,6 +89,13 @@ const START_FIXES: Record<number, Record<string, number>> = {
   279: { "neh 11": 49.3 },
   // «No 18º ano…», straight on from Judite 1.
   246: { "jdt 2": 655.6 },
+  // «Lucas 7» said with no pause after Lucas 6's «E foi grande a sua ruína»
+  // (ends 431.5 s): found 2 s early, it took that last sentence from Lucas 6.
+  315: { "luk 7": 431.6 },
+  // The same, with the day's next psalm or proverbs: Deuteronomy 22's last
+  // sentence ends at 643.5 s, Esther 4's at 883.9 s.
+  69: { "psa 102": 643.6 },
+  277: { "pro 21": 884 },
 }
 
 // A reading's name as printed, and the verse its link opens at, where its
