@@ -17,6 +17,7 @@ import {
 import { findTemplate } from "../services/audio/jingle"
 import {
   type BookName,
+  beforeJingle,
   beforeVoice,
   europeanTitle,
   findChapterEnd,
@@ -1043,6 +1044,9 @@ type Transcript = {
  */
 const JINGLE_LENGTH = 4.3
 
+/** From where jingleNear puts the jingle to just before it is first heard. */
+const JINGLE_SILENCE = 0.19
+
 /**
  * Where a reading starts, past the jingle before it: a start found from the
  * text (the heading unheard, or the reading before ending early) can fall on
@@ -1492,6 +1496,21 @@ const timeDay = async (
   }
   for (const { bookId, chapter, episode: timed } of planned)
     timed.start = HEADING_FIXES[day]?.[`${bookId} ${chapter}`] ?? timed.start
+  // Each end clear of the jingle that follows it, END_FIXES ones included.
+  for (const { episode: timed } of planned) {
+    if (timed.end == null) continue
+    const onset = await transcript.jingleNear(timed.end, 0.38)
+    if (onset === undefined) continue
+    const jingle = onset + JINGLE_SILENCE
+    const from = jingle - 1.2
+    timed.end = beforeJingle(
+      levelsFrom(guid, url, from, 1.2),
+      ONSET_FRAME,
+      from,
+      timed.end,
+      jingle,
+    )
+  }
   const lastEnd = planned.at(-1)?.episode.end
   if (lastEnd == null) run.problems.push(`Dia ${day}: no reflection start`)
   // The Magnificat that closes the day: where its voice comes in.

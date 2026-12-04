@@ -93,6 +93,18 @@ describe("audio controller", () => {
     assert.ok(checked >= 31)
   })
 
+  it("ends a reading clear of the jingle after it", () => {
+    const { chapters } = loadData()
+    // The jingle is heard from these seconds on.
+    for (const [day, key, jingle] of [
+      [269, "zec/4", 599.49],
+      [269, "zec/5", 706.48],
+    ] as const) {
+      const end = chapters[key]?.find((e) => e.day === day)?.end
+      assert.ok(end != null && end <= jingle - 0.09, `${key} ${end}`)
+    }
+  })
+
   it("starts the Magnificat at its words, after the reflection", () => {
     const { days } = loadData()
     for (const [day, prayer] of [
@@ -110,8 +122,8 @@ describe("audio controller", () => {
     for (const [day, key, end] of [
       [180, "psa/124", 1158.15],
       [196, "pro/10", 1183.5],
-      [269, "pro/20", 870.02],
-      [307, "pro/25", 720.46],
+      [269, "pro/20", 869.91],
+      [307, "pro/25", 720.35],
     ] as const) {
       const reading = chapters[key]?.find((e) => e.day === day)
       assert.equal(reading?.end, end)

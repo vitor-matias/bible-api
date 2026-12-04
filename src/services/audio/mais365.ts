@@ -797,6 +797,33 @@ const MAGNIFICAT = [
   ["acolheu a israel"],
 ]
 
+/** How long before the jingle is heard a reading ends, if its voice allows. */
+const JINGLE_CLEARANCE = 0.3
+/** Quieter than this (dB) is no voice: a last consonant is let out near -50. */
+const VOICE_FLOOR = -55
+
+/**
+ * A reading's end drawn back from the jingle heard at `jingle`, since a player
+ * stops a little late: to JINGLE_CLEARANCE before it, but not into the voice
+ * (`levels`, dB per `frame` s from `from`). Never later; left as it is where
+ * the voice runs into the jingle.
+ */
+export const beforeJingle = (
+  levels: number[],
+  frame: number,
+  from: number,
+  end: number,
+  jingle: number,
+): number => {
+  const before = levels.slice(0, Math.floor((jingle - from) / frame))
+  let last = before.length - 1
+  while (last >= 0 && before[last] <= VOICE_FLOOR) last--
+  if (before.length > 0 && last === before.length - 1) return end
+  const voice = from + (last + 1) * frame
+  const drawn = Math.max(voice + frame, jingle - JINGLE_CLEARANCE)
+  return Math.min(end, Math.round(drawn * 100) / 100)
+}
+
 /**
  * Where the day's closing prayer, the Magnificat, begins: the first of the
  * last run of its lines among the segments after `from` (the reflection's

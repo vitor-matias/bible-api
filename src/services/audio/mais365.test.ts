@@ -3,6 +3,7 @@ import { describe, it } from "node:test"
 import {
   arabicTail,
   type BookName,
+  beforeJingle,
   beforeVoice,
   europeanTitle,
   findChapterEnd,
@@ -1163,5 +1164,25 @@ describe("europeanTitle", () => {
       "Egipto, Assíria e Israel",
     )
     assert.equal(europeanTitle("No princípio"), "No princípio")
+  })
+})
+
+describe("beforeJingle", () => {
+  // 10 frames of 0.1 s from 10 s, voice in the first `spoken`; jingle at 11 s.
+  const heard = (spoken: number) =>
+    Array.from({ length: 10 }, (_, i) => (i < spoken ? -20 : -70))
+
+  it("draws an end back to its clearance before the jingle", () => {
+    assert.equal(beforeJingle(heard(3), 0.1, 10, 11.5, 11), 10.7)
+  })
+
+  it("stops short of the voice", () => {
+    assert.equal(beforeJingle(heard(9), 0.1, 10, 10.97, 11), 10.97)
+    assert.equal(beforeJingle(heard(8), 0.1, 10, 10.97, 11), 10.9)
+  })
+
+  it("never moves an end later, nor one under which the voice runs", () => {
+    assert.equal(beforeJingle(heard(3), 0.1, 10, 10.5, 11), 10.5)
+    assert.equal(beforeJingle(heard(10), 0.1, 10, 11.5, 11), 11.5)
   })
 })
