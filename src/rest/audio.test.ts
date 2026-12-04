@@ -72,7 +72,7 @@ describe("audio controller", () => {
     for (const [day, key, start] of [
       [150, "1ki/8", 57.38],
       [202, "isa/24", 202.73],
-      [205, "zep/3", 479.16],
+      [205, "zep/3", 479.06],
       [321, "luk/23", 286.5],
     ] as const)
       assert.equal(chapters[key]?.find((e) => e.day === day)?.start, start)
@@ -102,6 +102,20 @@ describe("audio controller", () => {
     ] as const) {
       const end = chapters[key]?.find((e) => e.day === day)?.end
       assert.ok(end != null && end <= jingle - 0.09, `${key} ${end}`)
+    }
+  })
+
+  it("starts a heading that opens on «s» before it", () => {
+    const { chapters } = loadData()
+    // The «s» of «Sabedoria» is heard from these seconds on.
+    for (const [day, key, sound] of [
+      [303, "wis/1", 351.32],
+      [305, "wis/6", 585.58],
+      [116, "psa/63", 491.95],
+    ] as const) {
+      const start = chapters[key]?.find((e) => e.day === day)?.start
+      assert.ok(start != null && start <= sound - 0.07, `${key} ${start}`)
+      assert.ok(start >= sound - 0.3, `${key} ${start}`)
     }
   })
 

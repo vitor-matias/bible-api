@@ -4,6 +4,7 @@ import {
   arabicTail,
   type BookName,
   beforeJingle,
+  beforeSibilant,
   beforeVoice,
   europeanTitle,
   findChapterEnd,
@@ -1184,5 +1185,21 @@ describe("beforeJingle", () => {
   it("never moves an end later, nor one under which the voice runs", () => {
     assert.equal(beforeJingle(heard(3), 0.1, 10, 10.5, 11), 10.5)
     assert.equal(beforeJingle(heard(10), 0.1, 10, 11.5, 11), 11.5)
+  })
+})
+
+describe("beforeSibilant", () => {
+  // 17 frames of 0.1 s from 8.8 s, quiet but for [first, last).
+  const heard = (first: number, last: number) =>
+    Array.from({ length: 17 }, (_, i) => (i >= first && i < last ? -30 : -85))
+
+  it("draws a start on the vowel back before the «s»", () => {
+    assert.equal(beforeSibilant(heard(10, 15), 0.1, 8.8, 10), 9.7)
+  })
+
+  it("never moves a start later, nor far, nor without a sound", () => {
+    assert.equal(beforeSibilant(heard(13, 17), 0.1, 8.8, 10), 10)
+    assert.equal(beforeSibilant(heard(8, 15), 0.1, 8.8, 10.2), 10.2)
+    assert.equal(beforeSibilant(heard(0, 0), 0.1, 8.8, 10), 10)
   })
 })

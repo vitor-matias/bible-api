@@ -18,6 +18,7 @@ import { findTemplate } from "../services/audio/jingle"
 import {
   type BookName,
   beforeJingle,
+  beforeSibilant,
   beforeVoice,
   europeanTitle,
   findChapterEnd,
@@ -570,10 +571,11 @@ const VERSE_FIXES: Record<number, Record<string, Record<number, number>>> = {
 
 // Readings whose detected start is wrong: after their heading had begun,
 // cutting it («Isaías 24» whole), or on the day's announcement, which names
-// every reading (Maccabees). Set just before the heading's voice, heard in
-// the audio.
+// every reading (Maccabees), or in the jingle (Salmo 63 on Dia 116). Set just
+// before the heading's voice, heard in the audio.
 const HEADING_FIXES: Record<number, Record<string, number>> = {
   76: { "deu 30": 467.18 },
+  116: { "psa 63": 491.88 },
   150: { "1ki 8": 57.38 },
   202: { "isa 24": 202.73 },
   204: { "zep 1": 549.44 },
@@ -752,12 +754,15 @@ const levelsFrom = (
   url: string,
   from: number,
   length: number,
+  // Only what is above 4 kHz, where a sibilant is.
+  high = false,
 ): number[] => {
-  const rate = 8000
+  const rate = high ? 16000 : 8000
   const raw = spawnSync(
     FFMPEG,
     ["-v", "error", "-ss", String(from), "-t", String(length)]
       .concat(["-i", cachedAudio(guid) ?? url])
+      .concat(high ? ["-af", "highpass=f=4000,highpass=f=4000"] : [])
       .concat(["-ac", "1", "-ar", String(rate), "-f", "f32le", "-"]),
     { maxBuffer: 1 << 24 },
   ).stdout
@@ -1496,6 +1501,23 @@ const timeDay = async (
   }
   for (const { bookId, chapter, episode: timed } of planned)
     timed.start = HEADING_FIXES[day]?.[`${bookId} ${chapter}`] ?? timed.start
+  // Headings that open on an «s»: from before it, never into the reading before.
+  for (const [i, { bookId, episode: timed }] of planned.entries()) {
+    if (!/^(wis|psa|zep|2)/.test(bookId)) continue
+    const before = planned[i - 1]?.episode.end ?? 0
+    const earlier = (at: number) =>
+      Math.max(
+        Math.min(before, at),
+        beforeSibilant(
+          levelsFrom(guid, url, at - 1.2, 1.7, true),
+          ONSET_FRAME,
+          at - 1.2,
+          at,
+        ),
+      )
+    if (timed.start != null) timed.start = earlier(timed.start)
+    if (timed.titleStart != null) timed.titleStart = earlier(timed.titleStart)
+  }
   // Each end clear of the jingle that follows it, END_FIXES ones included.
   await Promise.all(
     planned.map(async ({ episode: timed }) => {
