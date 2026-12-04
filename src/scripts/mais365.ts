@@ -571,28 +571,69 @@ const VERSE_FIXES: Record<number, Record<string, Record<number, number>>> = {
 
 // Readings whose detected start is wrong: after their heading had begun,
 // cutting it («Isaías 24» whole), or on the day's announcement, which names
-// every reading (Maccabees), or in the jingle (Salmo 63 on Dia 116). Set just
-// before the heading's voice, heard in the audio.
+// every reading (Maccabees), in the jingle before it, or inside or past the
+// heading («Trinômio 31»). Set just before the heading's voice, in the audio.
 const HEADING_FIXES: Record<number, Record<string, number>> = {
+  1: { "gen 1": 61.25 },
+  6: { "pro 1": 769.03 },
+  13: { "pro 2": 980.41 },
+  25: { "job 40": 804.68 },
+  56: { "num 5": 54.36 },
+  70: { "deu 23": 456.85 },
+  74: { "deu 28": 528.24 },
+  75: { "deu 29": 540.93 },
   76: { "deu 30": 467.18 },
+  77: { "deu 31": 419.84 },
+  92: { "jdg 10": 610.62 },
+  94: { "jdg 17": 440.49 },
   116: { "psa 63": 491.88 },
+  149: { "ecc 2": 689.42 },
   150: { "1ki 8": 57.38 },
+  151: { "ecc 5": 327.04, "ecc 7": 604.0 },
+  152: { "ecc 8": 351.8, "ecc 9": 528.49 },
+  153: { "ecc 11": 505.0, "ecc 12": 604.82 },
+  155: { "mrk 4": 297.0 },
+  177: { "hos 11": 486.77, "hos 14": 854.2 },
+  188: { "pro 7": 533.5 },
+  189: { "pro 8": 900.07 },
+  190: { "pro 8": 593.0 },
+  193: { "isa 4": 252.28 },
+  194: { "isa 6": 348.01 },
+  195: { "isa 7": 51.2, "isa 8": 277.05 },
+  196: { "isa 10": 249.72 },
+  198: { "pro 10": 875.57, "isa 15": 338.46 },
+  199: { "pro 10": 377.6, "isa 16": 49.56 },
+  200: { "isa 19": 135.26 },
   202: { "isa 24": 202.73 },
   204: { "zep 1": 549.44 },
-  205: { "zep 3": 479.16 },
-  271: { "zec 10": 779.64 },
+  205: { "zep 3": 479.16, "isa 31": 368.38 },
+  207: { "isa 36": 324.14 },
+  213: { "ezk 9": 612.6 },
+  215: { "isa 52": 300.82 },
+  217: { "isa 55": 49.64 },
+  220: { "pro 13": 777.97, "isa 62": 177.06, "ezk 20": 308.16 },
+  221: { "isa 63": 51.58 },
+  227: { "ezk 32": 530.03 },
+  236: { "jer 16": 49.43 },
+  246: { "jdt 2": 655.0 },
+  247: { "jdt 3": 555.64, "jdt 5": 822.64 },
+  255: { "jer 50": 438.4 },
+  271: { "zec 10": 779.64, "zec 9": 612.46 },
+  274: { "neh 5": 245.49 },
+  281: { "mal 1": 356.67 },
   282: { "1ma 1": 47.15 },
-  283: { "1ma 2": 46.52 },
+  283: { "1ma 2": 46.52, "pro 22": 997.47 },
   284: { "1ma 3": 47.53 },
   286: { "1ma 5": 48.42 },
   287: { "1ma 6": 45.6 },
   288: { "1ma 7": 44.96 },
   290: { "1ma 9": 45.75 },
-  293: { "1ma 12": 47.06 },
+  292: { "sir 28": 646.66 },
+  293: { "1ma 12": 47.06, "pro 23": 848.53 },
   294: { "1ma 13": 46.52 },
   296: { "1ma 15": 49.06 },
   297: { "1ma 16": 48.72 },
-  298: { "2ma 1": 49.3 },
+  298: { "2ma 1": 49.3, "pro 24": 776.43 },
   299: { "2ma 2": 46.8 },
   303: { "2ma 6": 47.62 },
   304: { "2ma 7": 47.19 },
@@ -601,8 +642,9 @@ const HEADING_FIXES: Record<number, Record<string, number>> = {
   307: { "2ma 10": 44.96 },
   308: { "2ma 11": 46.67 },
   309: { "2ma 12": 46.47 },
-  310: { "wis 16": 494.76 },
+  310: { "wis 16": 494.76, "pro 25": 739.91 },
   319: { "luk 19": 600.96 },
+  320: { "luk 21": 379.82, "luk 22": 636.52 },
   321: { "luk 23": 286.5 },
 }
 
@@ -626,7 +668,20 @@ const END_FIXES: Record<number, Record<string, number>> = {
   9: { "job 8": 969.85 },
   26: { "job 42": 901.7 },
   73: { "deu 27": 854.95 },
-  318: { "luk 14": 580.65 },
+  318: { "luk 14": 580.65, "luk 16": 1059.56 },
+  // These ran on through the whole jingle to the next heading.
+  25: { "job 39": 800.48 },
+  50: { "exo 37": 281.9 },
+  85: { "jos 12": 234.42 },
+  92: { "jdg 9": 606.02 },
+  94: { "jdg 16": 436.86 },
+  119: { "1sa 29": 179.65 },
+  124: { "2sa 5": 257.59 },
+  179: { "amo 6": 1033.18 },
+  181: { "jon 3": 771.85 },
+  227: { "ezk 31": 525.17 },
+  246: { "jdt 1": 649.79 },
+  275: { "neh 7": 588.69 },
 }
 
 // A reading's name as printed, and the verse its link opens at, where its
@@ -1499,8 +1554,17 @@ const timeDay = async (
       timed.start = Math.max(Math.min(before, timed.start), onset)
     }
   }
-  for (const { bookId, chapter, episode: timed } of planned)
-    timed.start = HEADING_FIXES[day]?.[`${bookId} ${chapter}`] ?? timed.start
+  for (const { bookId, chapter, episode: timed } of planned) {
+    const fixed = HEADING_FIXES[day]?.[`${bookId} ${chapter}`]
+    if (fixed === undefined) continue
+    timed.start = fixed
+    // A part's title is named no later than the voice there.
+    if (timed.titleStart != null)
+      timed.titleStart = Math.min(
+        timed.titleStart,
+        Math.round((fixed + 0.1) * 100) / 100,
+      )
+  }
   // Headings that open on an «s»: from before it, never into the reading before.
   for (const [i, { bookId, episode: timed }] of planned.entries()) {
     if (!/^(wis|psa|zep|2)/.test(bookId)) continue
