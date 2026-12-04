@@ -818,8 +818,12 @@ export const beforeSibilant = (
   const floor = quiet[Math.floor(quiet.length / 2)]
   const loud = levels.map((level) => level > floor + 9)
   const at = (seconds: number) => Math.round((seconds - from) / frame)
-  for (let i = 0; i < loud.length; i++) {
-    if (!loud[i]) continue
+  let i = 0
+  while (i < loud.length) {
+    if (!loud[i]) {
+      i++
+      continue
+    }
     let end = i
     // Dips of up to 40 ms are inside the sound.
     while (end < loud.length && (loud[end] || loud[end + 1] || loud[end + 2]))
@@ -829,7 +833,7 @@ export const beforeSibilant = (
       const drawn = Math.round((from + i * frame - SIBILANT_LEAD) * 100) / 100
       return drawn < start && start - drawn <= SIBILANT_REACH ? drawn : start
     }
-    i = end
+    i = end + 1
   }
   return start
 }
@@ -855,7 +859,8 @@ export const beforeJingle = (
   const before = levels.slice(0, Math.floor((jingle - from) / frame))
   let last = before.length - 1
   while (last >= 0 && before[last] <= VOICE_FLOOR) last--
-  if (before.length > 0 && last === before.length - 1) return end
+  // No levels (ffmpeg failed) says nothing of the voice: left as it is.
+  if (last === before.length - 1) return end
   const voice = from + (last + 1) * frame
   const drawn = Math.max(voice + frame, jingle - JINGLE_CLEARANCE)
   return Math.min(end, Math.round(drawn * 100) / 100)

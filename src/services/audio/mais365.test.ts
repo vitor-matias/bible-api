@@ -1182,6 +1182,10 @@ describe("beforeJingle", () => {
     assert.equal(beforeJingle(heard(8), 0.1, 10, 10.97, 11), 10.9)
   })
 
+  it("leaves an end alone with no levels to judge the voice by", () => {
+    assert.equal(beforeJingle([], 0.1, 10, 11.5, 11), 11.5)
+  })
+
   it("never moves an end later, nor one under which the voice runs", () => {
     assert.equal(beforeJingle(heard(3), 0.1, 10, 10.5, 11), 10.5)
     assert.equal(beforeJingle(heard(10), 0.1, 10, 11.5, 11), 11.5)
