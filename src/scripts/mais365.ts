@@ -17,6 +17,8 @@ import {
 import { findTemplate } from "../services/audio/jingle"
 import {
   type BookName,
+  beforeJingle,
+  beforeSibilant,
   beforeVoice,
   europeanTitle,
   findChapterEnd,
@@ -567,18 +569,82 @@ const VERSE_FIXES: Record<number, Record<string, Record<number, number>>> = {
   319: { "luk 19": { 30: 791.21 } },
 }
 
-// Readings found to start after their heading had begun, cutting it
-// («Isaías 24» whole): just before its voice, heard in the audio.
+// Readings whose detected start is wrong: after their heading had begun,
+// cutting it («Isaías 24» whole), or on the day's announcement, which names
+// every reading (Maccabees), in the jingle before it, or inside or past the
+// heading («Trinômio 31»). Set just before the heading's voice, in the audio.
 const HEADING_FIXES: Record<number, Record<string, number>> = {
+  1: { "gen 1": 61.25 },
+  6: { "pro 1": 769.03 },
+  13: { "pro 2": 980.41 },
+  25: { "job 40": 804.68 },
+  56: { "num 5": 54.36 },
+  70: { "deu 23": 456.85 },
+  74: { "deu 28": 528.24 },
+  75: { "deu 29": 540.93 },
   76: { "deu 30": 467.18 },
+  77: { "deu 31": 419.84 },
+  92: { "jdg 10": 610.62 },
+  94: { "jdg 17": 440.49 },
+  116: { "psa 63": 491.88 },
+  149: { "ecc 2": 689.42 },
   150: { "1ki 8": 57.38 },
+  151: { "ecc 5": 327.04, "ecc 7": 604.0 },
+  152: { "ecc 8": 351.8, "ecc 9": 528.49 },
+  153: { "ecc 11": 505.0, "ecc 12": 604.82 },
+  155: { "mrk 4": 297.0 },
+  177: { "hos 11": 486.77, "hos 14": 854.2 },
+  188: { "pro 7": 533.5 },
+  189: { "pro 8": 900.07 },
+  190: { "pro 8": 593.0 },
+  193: { "isa 4": 252.28 },
+  194: { "isa 6": 348.01 },
+  195: { "isa 7": 51.2, "isa 8": 277.05 },
+  196: { "isa 10": 249.72 },
+  198: { "pro 10": 875.57, "isa 15": 338.46 },
+  199: { "pro 10": 377.6, "isa 16": 49.56 },
+  200: { "isa 19": 135.26 },
   202: { "isa 24": 202.73 },
   204: { "zep 1": 549.44 },
-  205: { "zep 3": 479.16 },
-  271: { "zec 10": 779.64 },
-  306: { "pro 25": 733.48 },
-  310: { "wis 16": 494.76 },
+  205: { "zep 3": 479.16, "isa 31": 368.38 },
+  207: { "isa 36": 324.14 },
+  213: { "ezk 9": 612.6 },
+  215: { "isa 52": 300.82 },
+  217: { "isa 55": 49.64 },
+  220: { "pro 13": 777.97, "isa 62": 177.06, "ezk 20": 308.16 },
+  221: { "isa 63": 51.58 },
+  227: { "ezk 32": 530.03 },
+  236: { "jer 16": 49.43 },
+  246: { "jdt 2": 655.0 },
+  247: { "jdt 3": 555.64, "jdt 5": 822.64 },
+  255: { "jer 50": 438.4 },
+  271: { "zec 10": 779.64, "zec 9": 612.46 },
+  274: { "neh 5": 245.49 },
+  281: { "mal 1": 356.67 },
+  282: { "1ma 1": 47.15 },
+  283: { "1ma 2": 46.52, "pro 22": 997.47 },
+  284: { "1ma 3": 47.53 },
+  286: { "1ma 5": 48.42 },
+  287: { "1ma 6": 45.6 },
+  288: { "1ma 7": 44.96 },
+  290: { "1ma 9": 45.75 },
+  292: { "sir 28": 646.66 },
+  293: { "1ma 12": 47.06, "pro 23": 848.53 },
+  294: { "1ma 13": 46.52 },
+  296: { "1ma 15": 49.06 },
+  297: { "1ma 16": 48.72 },
+  298: { "2ma 1": 49.3, "pro 24": 776.43 },
+  299: { "2ma 2": 46.8 },
+  303: { "2ma 6": 47.62 },
+  304: { "2ma 7": 47.19 },
+  305: { "2ma 8": 50.25 },
+  306: { "pro 25": 733.48, "2ma 9": 48.76 },
+  307: { "2ma 10": 44.96 },
+  308: { "2ma 11": 46.67 },
+  309: { "2ma 12": 46.47 },
+  310: { "wis 16": 494.76, "pro 25": 739.91 },
   319: { "luk 19": 600.96 },
+  320: { "luk 21": 379.82, "luk 22": 636.52 },
   321: { "luk 23": 286.5 },
 }
 
@@ -602,7 +668,20 @@ const END_FIXES: Record<number, Record<string, number>> = {
   9: { "job 8": 969.85 },
   26: { "job 42": 901.7 },
   73: { "deu 27": 854.95 },
-  318: { "luk 14": 580.65 },
+  318: { "luk 14": 580.65, "luk 16": 1059.56 },
+  // These ran on through the whole jingle to the next heading.
+  25: { "job 39": 800.48 },
+  50: { "exo 37": 281.9 },
+  85: { "jos 12": 234.42 },
+  92: { "jdg 9": 606.02 },
+  94: { "jdg 16": 436.86 },
+  119: { "1sa 29": 179.65 },
+  124: { "2sa 5": 257.59 },
+  179: { "amo 6": 1033.18 },
+  181: { "jon 3": 771.85 },
+  227: { "ezk 31": 525.17 },
+  246: { "jdt 1": 649.79 },
+  275: { "neh 7": 588.69 },
 }
 
 // A reading's name as printed, and the verse its link opens at, where its
@@ -730,12 +809,15 @@ const levelsFrom = (
   url: string,
   from: number,
   length: number,
+  // Only what is above 4 kHz, where a sibilant is.
+  high = false,
 ): number[] => {
-  const rate = 8000
+  const rate = high ? 16000 : 8000
   const raw = spawnSync(
     FFMPEG,
     ["-v", "error", "-ss", String(from), "-t", String(length)]
       .concat(["-i", cachedAudio(guid) ?? url])
+      .concat(high ? ["-af", "highpass=f=4000,highpass=f=4000"] : [])
       .concat(["-ac", "1", "-ar", String(rate), "-f", "f32le", "-"]),
     { maxBuffer: 1 << 24 },
   ).stdout
@@ -1021,6 +1103,9 @@ type Transcript = {
  * heading: 4.6 s from Dia 2 (Génesis 4) and Dia 68 (Números 20), less a breath.
  */
 const JINGLE_LENGTH = 4.3
+
+/** From where jingleNear puts the jingle to just before it is first heard. */
+const JINGLE_SILENCE = 0.19
 
 /**
  * Where a reading starts, past the jingle before it: a start found from the
@@ -1469,8 +1554,51 @@ const timeDay = async (
       timed.start = Math.max(Math.min(before, timed.start), onset)
     }
   }
-  for (const { bookId, chapter, episode: timed } of planned)
-    timed.start = HEADING_FIXES[day]?.[`${bookId} ${chapter}`] ?? timed.start
+  for (const { bookId, chapter, episode: timed } of planned) {
+    const fixed = HEADING_FIXES[day]?.[`${bookId} ${chapter}`]
+    if (fixed === undefined) continue
+    timed.start = fixed
+    // A part's title is named no later than the voice there.
+    if (timed.titleStart != null)
+      timed.titleStart = Math.min(
+        timed.titleStart,
+        Math.round((fixed + 0.1) * 100) / 100,
+      )
+  }
+  // Headings that open on an «s»: from before it, never into the reading before.
+  for (const [i, { bookId, episode: timed }] of planned.entries()) {
+    if (!/^(wis|psa|zep|2)/.test(bookId)) continue
+    const before = planned[i - 1]?.episode.end ?? 0
+    const earlier = (at: number) =>
+      Math.max(
+        Math.min(before, at),
+        beforeSibilant(
+          levelsFrom(guid, url, at - 1.2, 1.7, true),
+          ONSET_FRAME,
+          at - 1.2,
+          at,
+        ),
+      )
+    if (timed.start != null) timed.start = earlier(timed.start)
+    if (timed.titleStart != null) timed.titleStart = earlier(timed.titleStart)
+  }
+  // Each end clear of the jingle that follows it, END_FIXES ones included.
+  await Promise.all(
+    planned.map(async ({ episode: timed }) => {
+      if (timed.end == null) return
+      const onset = await transcript.jingleNear(timed.end, 0.38)
+      if (onset === undefined) return
+      const jingle = onset + JINGLE_SILENCE
+      const from = jingle - 1.2
+      timed.end = beforeJingle(
+        levelsFrom(guid, url, from, 1.2),
+        ONSET_FRAME,
+        from,
+        timed.end,
+        jingle,
+      )
+    }),
+  )
   const lastEnd = planned.at(-1)?.episode.end
   if (lastEnd == null) run.problems.push(`Dia ${day}: no reflection start`)
   // The Magnificat that closes the day: where its voice comes in.

@@ -797,6 +797,75 @@ const MAGNIFICAT = [
   ["acolheu a israel"],
 ]
 
+/** The lead a start keeps before its first sound, and the most it is moved. */
+const SIBILANT_LEAD = 0.1
+const SIBILANT_REACH = 0.6
+
+/**
+ * A start drawn back before the «s» its heading opens on («Sabedoria»,
+ * «Salmo»): too quiet for the level that finds the voice, it left the start on
+ * the vowel after it. `levels` are those above 4 kHz, dB per `frame` s from
+ * `from`, 1.2 s before the start to 0.5 s after: there the «s» stands clear of
+ * the jingle's tail. Never later; left as it is with no such sound.
+ */
+export const beforeSibilant = (
+  levels: number[],
+  frame: number,
+  from: number,
+  start: number,
+): number => {
+  const quiet = levels.slice(0, Math.round(0.7 / frame)).sort((a, b) => a - b)
+  const floor = quiet[Math.floor(quiet.length / 2)]
+  const loud = levels.map((level) => level > floor + 9)
+  const at = (seconds: number) => Math.round((seconds - from) / frame)
+  let i = 0
+  while (i < loud.length) {
+    if (!loud[i]) {
+      i++
+      continue
+    }
+    let end = i
+    // Dips of up to 40 ms are inside the sound.
+    while (end < loud.length && (loud[end] || loud[end + 1] || loud[end + 2]))
+      end++
+    // The first sound of 60 ms or more that reaches the start.
+    if (end - i >= 0.06 / frame && end >= at(start - 0.25)) {
+      const drawn = Math.round((from + i * frame - SIBILANT_LEAD) * 100) / 100
+      return drawn < start && start - drawn <= SIBILANT_REACH ? drawn : start
+    }
+    i = end + 1
+  }
+  return start
+}
+
+/** How long before the jingle is heard a reading ends, if its voice allows. */
+const JINGLE_CLEARANCE = 0.3
+/** Quieter than this (dB) is no voice: a last consonant is let out near -50. */
+const VOICE_FLOOR = -55
+
+/**
+ * A reading's end drawn back from the jingle heard at `jingle`, since a player
+ * stops a little late: to JINGLE_CLEARANCE before it, but not into the voice
+ * (`levels`, dB per `frame` s from `from`). Never later; left as it is where
+ * the voice runs into the jingle.
+ */
+export const beforeJingle = (
+  levels: number[],
+  frame: number,
+  from: number,
+  end: number,
+  jingle: number,
+): number => {
+  const before = levels.slice(0, Math.floor((jingle - from) / frame))
+  let last = before.length - 1
+  while (last >= 0 && before[last] <= VOICE_FLOOR) last--
+  // No levels (ffmpeg failed) says nothing of the voice: left as it is.
+  if (last === before.length - 1) return end
+  const voice = from + (last + 1) * frame
+  const drawn = Math.max(voice + frame, jingle - JINGLE_CLEARANCE)
+  return Math.min(end, Math.round(drawn * 100) / 100)
+}
+
 /**
  * Where the day's closing prayer, the Magnificat, begins: the first of the
  * last run of its lines among the segments after `from` (the reflection's

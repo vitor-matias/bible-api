@@ -72,10 +72,86 @@ describe("audio controller", () => {
     for (const [day, key, start] of [
       [150, "1ki/8", 57.38],
       [202, "isa/24", 202.73],
-      [205, "zep/3", 479.16],
+      [205, "zep/3", 479.06],
       [321, "luk/23", 286.5],
     ] as const)
       assert.equal(chapters[key]?.find((e) => e.day === day)?.start, start)
+  })
+
+  it("starts Maccabees at its heading, not the day's announcement", () => {
+    const { days } = loadData()
+    let checked = 0
+    for (const d of days) {
+      const first = d.readings[0]
+      if (!first?.bookId.endsWith("ma")) continue
+      const { start, verses } = first.episode
+      const verseOne = verses?.find(([number]) => number > 0)?.[1]
+      assert.ok(start != null && verseOne != null)
+      assert.ok(verseOne - start < 8, `Dia ${d.day}`)
+      checked++
+    }
+    assert.ok(checked >= 31)
+  })
+
+  it("ends a reading clear of the jingle after it", () => {
+    const { chapters } = loadData()
+    // The jingle is heard from these seconds on.
+    for (const [day, key, jingle] of [
+      [269, "zec/4", 599.49],
+      [269, "zec/5", 706.48],
+    ] as const) {
+      const end = chapters[key]?.find((e) => e.day === day)?.end
+      assert.ok(end != null && end <= jingle - 0.09, `${key} ${end}`)
+    }
+  })
+
+  it("starts a heading that opens on «s» before it", () => {
+    const { chapters } = loadData()
+    // The «s» of «Sabedoria» is heard from these seconds on.
+    for (const [day, key, sound] of [
+      [303, "wis/1", 351.32],
+      [305, "wis/6", 585.58],
+      [116, "psa/63", 491.95],
+    ] as const) {
+      const start = chapters[key]?.find((e) => e.day === day)?.start
+      assert.ok(start != null && start <= sound - 0.07, `${key} ${start}`)
+      assert.ok(start >= sound - 0.3, `${key} ${start}`)
+    }
+  })
+
+  it("starts a reading before its heading's first sound, not inside it", () => {
+    const { chapters } = loadData()
+    // Heard from these seconds on: Génesis 1, Eclesiastes 2, Judite 2,
+    // and Eclesiastes 7, which started on the jingle before it.
+    for (const [day, key, voice] of [
+      [1, "gen/1", 61.35],
+      [149, "ecc/2", 689.52],
+      [246, "jdt/2", 655.1],
+      [151, "ecc/7", 604.1],
+    ] as const) {
+      const start = chapters[key]?.find((e) => e.day === day)?.start
+      assert.ok(start != null && start <= voice - 0.05, `${key} ${start}`)
+      assert.ok(start >= voice - 0.3, `${key} ${start}`)
+    }
+  })
+
+  it("ends no reading past a whole jingle, nor into the next one", () => {
+    const { chapters, days } = loadData()
+    const end = (key: string, day: number) =>
+      chapters[key]?.find((e) => e.day === day)?.end ?? Number.NaN
+    assert.ok(end("job/39", 25) < 800.58)
+    assert.ok(end("jdt/1", 246) < 649.89)
+    assert.ok(end("luk/16", 318) < 1059.66)
+    for (const d of days) {
+      let before = 0
+      for (const { episode } of d.readings) {
+        assert.ok(
+          episode.start == null || episode.start >= before,
+          `Dia ${d.day} ${episode.start}`,
+        )
+        before = episode.end ?? before
+      }
+    }
   })
 
   it("starts the Magnificat at its words, after the reflection", () => {
@@ -95,8 +171,8 @@ describe("audio controller", () => {
     for (const [day, key, end] of [
       [180, "psa/124", 1158.15],
       [196, "pro/10", 1183.5],
-      [269, "pro/20", 870.02],
-      [307, "pro/25", 720.46],
+      [269, "pro/20", 869.91],
+      [307, "pro/25", 720.35],
     ] as const) {
       const reading = chapters[key]?.find((e) => e.day === day)
       assert.equal(reading?.end, end)
