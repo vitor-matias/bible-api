@@ -946,6 +946,22 @@ const EUROPEAN: [RegExp, string][] = [
 export const europeanTitle = (title: string): string =>
   EUROPEAN.reduce((text, [from, to]) => text.replace(from, to), title)
 
+/** Someone heard in an episode, with their Instagram (no «@») when known. */
+export type Speaker = { name: string; instagram?: string }
+
+/**
+ * The names with their handles from data/mais365-instagram.json, filled in by
+ * the owner: an empty or missing one is unknown. Never looked up or guessed.
+ */
+export const withHandles = (
+  names: string[],
+  handles: Record<string, string>,
+): Speaker[] =>
+  names.map((name) => ({
+    name,
+    ...(handles[name] && { instagram: handles[name] }),
+  }))
+
 // Reads every day's readings, and leads the introductions' conversations; only
 // the latter descriptions name him.
 const READER = "Francisco Mendes"

@@ -26,6 +26,7 @@ import {
   stanzaLetterAt,
   voiceAfterSilence,
   voiceOnset,
+  withHandles,
 } from "./mais365"
 
 const books: BookName[] = [
@@ -1265,5 +1266,15 @@ describe("speakersOf", () => {
       speakersOf("Hoje lemos a carta que o Padre António Vieira escreveu."),
       [],
     )
+  })
+})
+
+describe("withHandles", () => {
+  it("adds the handles it has, and no field for the others", () => {
+    assert.deepEqual(withHandles(["A", "B", "C"], { A: "a_pt", B: "" }), [
+      { name: "A", instagram: "a_pt" },
+      { name: "B" },
+      { name: "C" },
+    ])
   })
 })

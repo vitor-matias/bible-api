@@ -242,7 +242,9 @@ describe("plan controllers", () => {
   it("carries every episode's speakers, on the day and on its chapters", () => {
     const { chapters, days } = loadData()
     for (const d of days) {
-      assert.equal(d.speakers?.[0], "Francisco Mendes", `Dia ${d.day}`)
+      assert.equal(d.speakers?.[0].name, "Francisco Mendes", `Dia ${d.day}`)
+      for (const { instagram } of d.speakers ?? [])
+        assert.ok(instagram === undefined || /^[\w.]+$/.test(instagram))
       assert.ok((d.speakers?.length ?? 0) > 1, `Dia ${d.day}`)
       for (const { episode } of d.readings)
         assert.deepEqual(episode.speakers, d.speakers)

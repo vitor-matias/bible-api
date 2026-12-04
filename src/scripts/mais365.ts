@@ -38,10 +38,12 @@ import {
   quietMiddle,
   type Reading,
   type Segment,
+  type Speaker,
   speakersOf,
   stanzaLetterAt,
   voiceAfterSilence,
   voiceOnset,
+  withHandles,
 } from "../services/audio/mais365"
 import { mapWithConcurrency } from "../util/concurrency"
 import { PRAYER_FIXES } from "./mais365Prayers"
@@ -1041,7 +1043,7 @@ type Timing = {
   titleStart?: number
   titleEnd?: number
   verses?: [number, number][]
-  speakers?: string[]
+  speakers?: Speaker[]
 }
 
 /** A day of the plan as the app plays it; an introduction has no readings. */
@@ -1050,7 +1052,7 @@ type PlanDay = {
   title: string
   theme: string
   priest?: string
-  speakers?: string[]
+  speakers?: Speaker[]
   url: string
   duration: number
   readings: {
@@ -1073,7 +1075,7 @@ type Episode = {
   title: string
   theme: string
   priest?: string
-  speakers?: string[]
+  speakers?: Speaker[]
   url: string
   duration: number
   description: string
@@ -1637,8 +1639,13 @@ const timeDay = async (
   }
 }
 
+/** Each speaker's Instagram handle, as the owner gave it. */
+const INSTAGRAM = JSON.parse(
+  fs.readFileSync(path.resolve("data/mais365-instagram.json"), "utf8"),
+) as Record<string, string>
+
 /** The field as it goes out: absent when no one was found. */
-const withSpeakers = (speakers: string[] | undefined) =>
+const withSpeakers = (speakers: Speaker[] | undefined) =>
   speakers?.length ? { speakers } : {}
 
 /** An item of the feed, as far as its RSS fields go. */
@@ -1655,7 +1662,7 @@ const episodeOf = (item: string, rawTitle: string): Episode => {
     title,
     theme: title.replace(/^\s*Dia \d+\s*[-–]\s*/, ""),
     priest: priestsOf(description),
-    ...withSpeakers(speakersOf(description)),
+    ...withSpeakers(withHandles(speakersOf(description), INSTAGRAM)),
     url: /<enclosure url="([^"]+)"/.exec(item)?.[1] ?? "",
     duration: seconds(field(item, "itunes:duration")),
     description,
