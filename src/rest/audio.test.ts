@@ -239,6 +239,18 @@ describe("plan controllers", () => {
     assert.equal(send(controller, { day: "7" }).status, 404)
   })
 
+  it("carries every episode's speakers, on the day and on its chapters", () => {
+    const { chapters, days } = loadData()
+    for (const d of days) {
+      assert.equal(d.speakers?.[0], "Francisco Mendes", `Dia ${d.day}`)
+      assert.ok((d.speakers?.length ?? 0) > 1, `Dia ${d.day}`)
+      for (const { episode } of d.readings)
+        assert.deepEqual(episode.speakers, d.speakers)
+    }
+    for (const episodes of Object.values(chapters))
+      for (const episode of episodes) assert.ok(episode.speakers?.length)
+  })
+
   it("loads the committed plan, in order", () => {
     const days = loadData().days
     assert.ok(days.length > 0)

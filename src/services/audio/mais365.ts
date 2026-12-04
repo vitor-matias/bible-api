@@ -945,3 +945,34 @@ const EUROPEAN: [RegExp, string][] = [
 
 export const europeanTitle = (title: string): string =>
   EUROPEAN.reduce((text, [from, to]) => text.replace(from, to), title)
+
+// Reads every day's readings, and leads the introductions' conversations; only
+// the latter descriptions name him.
+const READER = "Francisco Mendes"
+// A title and its capitalised name, particles and all («Andrade e Sousa»,
+// «da Cunha»); «Vasconcelos e o Padre» ends at the lower-case «o».
+const NAMED =
+  /(?<![\p{L}])(Padre|Pe\.|P\.|D\.|Bispo|Cónego|Frei)\s+(\p{Lu}\p{L}+(?:\s+(?:(?:de|da|do|das|dos|e)\s+)?\p{Lu}\p{L}+)*)/gu
+
+/**
+ * Who is heard in an episode, in speaking order: the reader, then the priests
+ * or bishops its description says accompany the day («O Padre X acompanha-nos»)
+ * or talk in an introduction («conversa com o Padre X e o Padre Y»). Names
+ * elsewhere in it are not speakers.
+ */
+export const speakersOf = (description: string): string[] => {
+  const text = description.replace(/<[^<>]*>/g, " ").replace(/&nbsp;|\s+/g, " ")
+  // The words just before it: «P.» and «D.» have dots of their own.
+  const accompanies = /(.{0,80})\bacompanha/i.exec(text)
+  const talk = /conversa com (.*?)(?:, que |\. (?:Juntos|Neste|Este)|$)/i.exec(
+    text,
+  )
+  const before = [...(accompanies?.[1] ?? "").matchAll(NAMED)].slice(-1)
+  const names = [...before, ...(talk?.[1].matchAll(NAMED) ?? [])].map(
+    ([, title, name]) => {
+      const full = /^(P|Pe)\.$/.test(title) ? "Padre" : title
+      return `${full} ${name.replace(/\bAntonio\b/g, "António")}`
+    },
+  )
+  return names.length ? [READER, ...new Set(names)] : []
+}
