@@ -78,6 +78,21 @@ describe("audio controller", () => {
       assert.equal(chapters[key]?.find((e) => e.day === day)?.start, start)
   })
 
+  it("starts Maccabees at its heading, not the day's announcement", () => {
+    const { days } = loadData()
+    let checked = 0
+    for (const d of days) {
+      const first = d.readings[0]
+      if (!first?.bookId.endsWith("ma")) continue
+      const { start, verses } = first.episode
+      const verseOne = verses?.find(([number]) => number > 0)?.[1]
+      assert.ok(start != null && verseOne != null)
+      assert.ok(verseOne - start < 8, `Dia ${d.day}`)
+      checked++
+    }
+    assert.ok(checked >= 31)
+  })
+
   it("starts the Magnificat at its words, after the reflection", () => {
     const { days } = loadData()
     for (const [day, prayer] of [

@@ -567,8 +567,10 @@ const VERSE_FIXES: Record<number, Record<string, Record<number, number>>> = {
   319: { "luk 19": { 30: 791.21 } },
 }
 
-// Readings found to start after their heading had begun, cutting it
-// («Isaías 24» whole): just before its voice, heard in the audio.
+// Readings whose detected start is wrong: after their heading had begun,
+// cutting it («Isaías 24» whole), or on the day's announcement, which names
+// every reading (Maccabees). Set just before the heading's voice, heard in
+// the audio.
 const HEADING_FIXES: Record<number, Record<string, number>> = {
   76: { "deu 30": 467.18 },
   150: { "1ki 8": 57.38 },
@@ -576,7 +578,26 @@ const HEADING_FIXES: Record<number, Record<string, number>> = {
   204: { "zep 1": 549.44 },
   205: { "zep 3": 479.16 },
   271: { "zec 10": 779.64 },
-  306: { "pro 25": 733.48 },
+  282: { "1ma 1": 47.15 },
+  283: { "1ma 2": 46.52 },
+  284: { "1ma 3": 47.53 },
+  286: { "1ma 5": 48.42 },
+  287: { "1ma 6": 45.6 },
+  288: { "1ma 7": 44.96 },
+  290: { "1ma 9": 45.75 },
+  293: { "1ma 12": 47.06 },
+  294: { "1ma 13": 46.52 },
+  296: { "1ma 15": 49.06 },
+  297: { "1ma 16": 48.72 },
+  298: { "2ma 1": 49.3 },
+  299: { "2ma 2": 46.8 },
+  303: { "2ma 6": 47.62 },
+  304: { "2ma 7": 47.19 },
+  305: { "2ma 8": 50.25 },
+  306: { "pro 25": 733.48, "2ma 9": 48.76 },
+  307: { "2ma 10": 44.96 },
+  308: { "2ma 11": 46.67 },
+  309: { "2ma 12": 46.47 },
   310: { "wis 16": 494.76 },
   319: { "luk 19": 600.96 },
   321: { "luk 23": 286.5 },
