@@ -966,9 +966,13 @@ export const withHandles = (
 // the latter descriptions name him.
 const READER = "Francisco Mendes"
 // A title and its capitalised name, particles and all («Andrade e Sousa»,
-// «da Cunha»); «Vasconcelos e o Padre» ends at the lower-case «o».
-const NAMED =
-  /(?<![\p{L}])(Padre|Pe\.|P\.|D\.|Bispo|Cónego|Frei)\s+(\p{Lu}\p{L}+(?:\s+(?:(?:de|da|do|das|dos|e)\s+)?\p{Lu}\p{L}+)*)/gu
+// «da Cunha»); the next title starts the next name («Vasconcelos e Padre»).
+const TITLE = String.raw`(?:Padre|Pe\.|P\.|D\.|Bispo|Cónego|Frei)`
+const WORD = String.raw`(?!${TITLE}\s)\p{Lu}\p{L}+`
+const NAMED = new RegExp(
+  String.raw`(?<!\p{L})(${TITLE})\s+(${WORD}(?:\s+(?:(?:de|da|do|das|dos|e)\s+)?${WORD})*)`,
+  "gu",
+)
 
 /**
  * Who is heard in an episode, in speaking order: the reader, then the priests

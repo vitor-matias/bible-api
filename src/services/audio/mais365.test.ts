@@ -1261,6 +1261,16 @@ describe("speakersOf", () => {
     )
   })
 
+  it("starts the next name at its title, with or without an article", () => {
+    for (const between of [" e ", " e o ", " "]) {
+      const guests = `Padre Duarte Andrade e Sousa${between}Padre Daniel Nascimento`
+      assert.deepEqual(
+        speakersOf(`o Francisco Mendes conversa com o ${guests}, que`),
+        heard("Padre Duarte Andrade e Sousa", "Padre Daniel Nascimento"),
+      )
+    }
+  })
+
   it("names no one from a description that says nobody speaks", () => {
     assert.deepEqual(
       speakersOf("Hoje lemos a carta que o Padre António Vieira escreveu."),
