@@ -22,9 +22,11 @@ import {
   prayerStart,
   quietMiddle,
   type Reading,
+  speakersOf,
   stanzaLetterAt,
   voiceAfterSilence,
   voiceOnset,
+  withHandles,
 } from "./mais365"
 
 const books: BookName[] = [
@@ -1205,5 +1207,84 @@ describe("beforeSibilant", () => {
     assert.equal(beforeSibilant(heard(13, 17), 0.1, 8.8, 10), 10)
     assert.equal(beforeSibilant(heard(8, 15), 0.1, 8.8, 10.2), 10.2)
     assert.equal(beforeSibilant(heard(0, 0), 0.1, 8.8, 10), 10)
+  })
+})
+
+describe("speakersOf", () => {
+  const day = (who: string) =>
+    `<p>Bem-vindo ao dia 266 do Evangelho de São Mateus! Hoje vamos ler Mateus 27–28; Provérbios 19:25–29.</p> <p>${who} acompanha-nos no tema do dia — Filho do Pai — com explicação breve e oração.</p>`
+  const heard = (...others: string[]) => ["Francisco Mendes", ...others]
+
+  it("names the reader, then who accompanies the day", () => {
+    for (const [said, name] of [
+      ["O Padre João Moita", "Padre João Moita"],
+      ["D. José Miguel Pereira", "D. José Miguel Pereira"],
+      ["O D. Alexandre Palma", "D. Alexandre Palma"],
+      ["O P. Bernardo Trocado", "Padre Bernardo Trocado"],
+      ["O Bispo Rui Gouveia", "Bispo Rui Gouveia"],
+      ["O Padre Duarte Andrade e Sousa", "Padre Duarte Andrade e Sousa"],
+      [
+        "O Padre Lourenço Abecasis de Carvalho",
+        "Padre Lourenço Abecasis de Carvalho",
+      ],
+    ])
+      assert.deepEqual(speakersOf(day(said)), heard(name))
+  })
+
+  it("writes António one way", () => {
+    assert.deepEqual(
+      speakersOf(
+        "O Padre Antonio Ribeiro de Matos Acompanha-nos no tema do dia — Indiferença e apatia —",
+      ),
+      heard("Padre António Ribeiro de Matos"),
+    )
+  })
+
+  it("names both guests of an introduction's conversation", () => {
+    assert.deepEqual(
+      speakersOf(
+        "Neste episódio, o Francisco Mendes conversa com o Padre Miguel Vasconcelos e o Padre Duarte da Cunha, que nos ajudam a compreender",
+      ),
+      heard("Padre Miguel Vasconcelos", "Padre Duarte da Cunha"),
+    )
+    assert.deepEqual(
+      speakersOf(
+        "Neste episódio, o Francisco Mendes está à conversa com o P. Miguel Vasconcelos e com o P. Francisco Molho. Juntos, ajudam-nos",
+      ),
+      heard("Padre Miguel Vasconcelos", "Padre Francisco Molho"),
+    )
+    assert.deepEqual(
+      speakersOf(
+        "Neste episódio, o Francisco Mendes está à conversa com o P. Miguel Vasconcelos e o P. David Palatino , que nos ajudam",
+      ),
+      heard("Padre Miguel Vasconcelos", "Padre David Palatino"),
+    )
+  })
+
+  it("starts the next name at its title, with or without an article", () => {
+    for (const between of [" e ", " e o ", " "]) {
+      const guests = `Padre Duarte Andrade e Sousa${between}Padre Daniel Nascimento`
+      assert.deepEqual(
+        speakersOf(`o Francisco Mendes conversa com o ${guests}, que`),
+        heard("Padre Duarte Andrade e Sousa", "Padre Daniel Nascimento"),
+      )
+    }
+  })
+
+  it("names no one from a description that says nobody speaks", () => {
+    assert.deepEqual(
+      speakersOf("Hoje lemos a carta que o Padre António Vieira escreveu."),
+      [],
+    )
+  })
+})
+
+describe("withHandles", () => {
+  it("adds the handles it has, and no field for the others", () => {
+    assert.deepEqual(withHandles(["A", "B", "C"], { A: "a_pt", B: "" }), [
+      { name: "A", instagram: "a_pt" },
+      { name: "B" },
+      { name: "C" },
+    ])
   })
 })

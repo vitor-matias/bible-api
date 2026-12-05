@@ -1,6 +1,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { Request, Response } from "express"
+import type { Speaker } from "../services/audio/mais365"
 
 export type AudioEpisode = {
   day: number
@@ -25,6 +26,8 @@ export type AudioEpisode = {
   // [verse, seconds into the episode] for each verse, where the reading lines
   // up well enough with the text to follow it verse by verse.
   verses?: [number, number][]
+  // Who is heard in the episode, in speaking order; absent when unknown.
+  speakers?: Speaker[]
 }
 export type AudioIndex = Record<string, AudioEpisode[]>
 
@@ -34,6 +37,7 @@ export type PlanDay = {
   title: string
   theme: string
   priest?: string
+  speakers?: Speaker[]
   url: string
   duration: number
   readings: {
