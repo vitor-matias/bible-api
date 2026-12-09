@@ -672,6 +672,9 @@ const END_FIXES: Record<number, Record<string, number>> = {
   26: { "job 42": 901.7 },
   73: { "deu 27": 854.95 },
   318: { "luk 14": 580.65, "luk 16": 1059.56 },
+  // Cut just short of the reader's last word («Procurar-me»); 0.2 s early.
+  175: { "hos 5": 986.56 },
+  176: { "hos 9": 647.12 },
   // These ran on through the whole jingle to the next heading.
   25: { "job 39": 800.48 },
   50: { "exo 37": 281.9 },
