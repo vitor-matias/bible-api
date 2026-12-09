@@ -16,7 +16,7 @@
     "express": "^5.2.1",
     "openai": "^7.62.0",
     "express-rate-limit": "^8.2.1",
-    "redis": "^5.10.0",
+    "redis": "^6.4.0",
     "redisearch": "^2.0.1",
     "usfm-js": "^3.4.3"
   },
