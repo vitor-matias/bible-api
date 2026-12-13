@@ -675,6 +675,8 @@ const END_FIXES: Record<number, Record<string, number>> = {
   // Cut just short of the reader's last word («Procurar-me»); 0.2 s early.
   175: { "hos 5": 986.56 },
   176: { "hos 9": 647.12 },
+  // Its last hiss cut off, just before the jingle.
+  200: { "nam 2": 692.12 },
   // These ran on through the whole jingle to the next heading.
   25: { "job 39": 800.48 },
   50: { "exo 37": 281.9 },
