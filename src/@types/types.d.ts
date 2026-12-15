@@ -55,6 +55,8 @@ type USFMVerseObject = {
   supplement?: boolean
   // The lines after an \\it span's first, and markers nested in it.
   children?: USFMVerseObject[]
+  // Set by the import on a divine name that sits inside an \\it span.
+  italic?: boolean
 }
 
 type Book = {

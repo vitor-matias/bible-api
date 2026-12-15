@@ -107,6 +107,47 @@ const spanText = (o: USFMVerseObject): string =>
 const isSpan = (o?: USFMVerseObject): o is USFMVerseObject =>
   o?.tag === "it" ? italicWords(o) !== "" : o?.tag === "nd" && Boolean(o.text)
 
+const isNestedName = (o: USFMVerseObject) => o.tag === "+nd" || o.tag === "nd"
+
+const hasNestedName = (o: USFMVerseObject): boolean =>
+  (o.children ?? []).some((c) => isNestedName(c) || hasNestedName(c))
+
+// An \it span that holds the divine name («\it ao \+nd Senhor\+nd*, filha\it*»)
+// becomes the pieces it is made of, in order: italic words, the name (an \nd
+// that is also italic), italic words. The name keeps the split a plain \nd makes.
+const splitNestedNames = (objects: USFMVerseObject[]): USFMVerseObject[] =>
+  objects.flatMap((o) => {
+    if (o.tag !== "it" || !hasNestedName(o)) return [o]
+    const pieces: USFMVerseObject[] = []
+    let words = o.text ?? ""
+    const flush = () => {
+      if (words) pieces.push({ tag: "it", type: "text", text: words })
+      words = ""
+    }
+    const walk = (children: USFMVerseObject[]) => {
+      for (const child of children) {
+        if (isNestedName(child)) {
+          flush()
+          pieces.push({
+            tag: "nd",
+            type: "text",
+            text: italicWords(child),
+            italic: true,
+          })
+        } else {
+          words += child.text ?? ""
+          walk(child.children ?? [])
+        }
+      }
+    }
+    walk(o.children ?? [])
+    flush()
+    return pieces
+  })
+
+const isItalicObject = (o?: USFMVerseObject): boolean =>
+  o?.tag === "it" || o?.italic === true
+
 const isEmptyQuote = (o: USFMVerseObject): boolean => !o.text
 
 // Headings and references are one line each: usfm-js ends them at the first
@@ -225,7 +266,7 @@ export const storeVerse = async (
   }
 
   const titles: { at: number; overlap: boolean }[] = []
-  const objects = absorbHeadingSpans(verseObjects)
+  const objects = splitNestedNames(absorbHeadingSpans(verseObjects))
   const firstNew = verseData.text.length
   for (const [index, verseObject] of objects.entries()) {
     const previous = objects[index - 1]
@@ -256,8 +297,8 @@ export const storeVerse = async (
       let raw = verseObject.text
       if (verseObject.type === "text") {
         // A line break next to an italic span is the space between words.
-        if (previous?.tag === "it") raw = raw.replace(/^[ \t\r]*\n\s*/, " ")
-        if (next?.tag === "it") raw = raw.replace(/\s*\n[ \t\r]*$/, " ")
+        if (isItalicObject(previous)) raw = raw.replace(/^[ \t\r]*\n\s*/, " ")
+        if (isItalicObject(next)) raw = raw.replace(/\s*\n[ \t\r]*$/, " ")
         // Nothing but that break, before a line or the end of the verse.
         if (raw === " " && raw !== verseObject.text && !isInline(next)) continue
       }
@@ -267,6 +308,7 @@ export const storeVerse = async (
         text,
         normalizedText: normalizeText(text),
         allCaps: verseObject?.tag === "nd",
+        ...(verseObject.italic && { italic: true }),
       })
     } else if (verseObject.type === "quote") {
       // A line that is one span («\q1 \it linha\it*», «\q1 \nd Senhor\nd* ...»)
@@ -276,10 +318,9 @@ export const storeVerse = async (
       // not empty and keeps its shape.
       const span = isEmptyQuote(verseObject) && isSpan(next) ? next : undefined
       // «antes», line break, \it span: the break is a space.
-      const own =
-        next?.tag === "it"
-          ? (verseObject.text ?? "").replace(/\s*\n[ \t\r]*$/, " ")
-          : (verseObject.text ?? "")
+      const own = isItalicObject(next)
+        ? (verseObject.text ?? "").replace(/\s*\n[ \t\r]*$/, " ")
+        : (verseObject.text ?? "")
       const text = span ? spanText(span) : own.replace(/[*\n]/g, "")
       verseData.text.push({
         type: "quote",
@@ -287,7 +328,7 @@ export const storeVerse = async (
         normalizedText: normalizeText(text),
         identLevel: Number.parseInt(verseObject.tag?.split("q")[1] ?? "1", 10),
         ...(span?.tag === "nd" && { allCaps: true }),
-        ...(span?.tag === "it" && { italic: true }),
+        ...(isItalicObject(span) && { italic: true }),
       })
     } else if (
       verseObject.type === "paragraph" &&

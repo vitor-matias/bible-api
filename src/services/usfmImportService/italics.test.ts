@@ -293,6 +293,70 @@ cometerás*\it* y`,
     ],
   )
 
+  // The divine name inside italics is a plain \nd without the marks.
+  const nested = (
+    name: string,
+    marked: string,
+    plain: string,
+  ): [string, string, string] => [
+    `the divine name ${name} inside italics`,
+    String.raw`\p
+${marked}`,
+    String.raw`\p
+${plain}`,
+  ]
+  twins.push(
+    nested(
+      "in the middle",
+      String.raw`\v 1 Era \it mulher temente ao \+nd Senhor\+nd*, filha\it* de Abraão`,
+      String.raw`\v 1 Era mulher temente ao \nd Senhor\nd*, filha de Abraão`,
+    ),
+    nested(
+      "first",
+      String.raw`\v 1 Era \it \+nd Senhor\+nd* é bom\it* aqui`,
+      String.raw`\v 1 Era \nd Senhor\nd* é bom aqui`,
+    ),
+    nested(
+      "last",
+      String.raw`\v 1 Era \it ao \+nd Senhor\+nd*\it* aqui`,
+      String.raw`\v 1 Era ao \nd Senhor\nd* aqui`,
+    ),
+    nested(
+      "alone",
+      String.raw`\v 1 Era \it \+nd Senhor\+nd*\it* aqui`,
+      String.raw`\v 1 Era \nd Senhor\nd* aqui`,
+    ),
+    nested(
+      "next to a note's asterisk",
+      String.raw`\v 1 Era \it ao* \+nd Senhor*\+nd*, filha*\it* aqui`,
+      String.raw`\v 1 Era ao* \nd Senhor*\nd*, filha* aqui`,
+    ),
+    nested(
+      "opening and closing a poetry line",
+      String.raw`\q1
+\v 1 Deus
+\q1 \it \+nd Senhor\+nd* é\it*
+\q1 \it ao \+nd Senhor\+nd*\it*
+\q1 fim`,
+      String.raw`\q1
+\v 1 Deus
+\q1 \nd Senhor\nd* é
+\q1 ao \nd Senhor\nd*
+\q1 fim`,
+    ),
+    nested(
+      "after a verse number in poetry",
+      String.raw`\q1
+\v 1 Deus
+\q1
+\v 2 \it \+nd Senhor\+nd* é\it*`,
+      String.raw`\q1
+\v 1 Deus
+\q1
+\v 2 \nd Senhor\nd* é`,
+    ),
+  )
+
   for (const [name, marked, plain] of twins) {
     it(`agree for ${name}`, async () => {
       const [as, bs] = [await importVerses(marked), await importVerses(plain)]
@@ -316,6 +380,39 @@ cometerás*\it* y`,
       verse.text.map((t) => (t as _Text).normalizedText),
       ["foi dito: nao cometeras adulterio. eu digo", "", ""],
     )
+  })
+})
+
+describe("the divine name inside italics", () => {
+  it("comes out as italic words, the name with both flags, italic words", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 \it mulher temente ao \+nd Senhor\+nd*, filha\it*`)
+    assert.deepEqual(parts(verse), [
+      {
+        type: "text",
+        text: "mulher temente ao ",
+        allCaps: false,
+        italic: true,
+      },
+      { type: "text", text: "Senhor", allCaps: true, italic: true },
+      { type: "text", text: ", filha", allCaps: false, italic: true },
+    ])
+  })
+
+  it("makes a poetry line that opens on it one quote with both flags", async () => {
+    const verse = await verseOf(String.raw`\q1
+\v 1 Deus
+\q1 \it \+nd Senhor\+nd* é\it*`)
+    assert.deepEqual(parts(verse).slice(-2), [
+      {
+        type: "quote",
+        text: "Senhor",
+        identLevel: 1,
+        allCaps: true,
+        italic: true,
+      },
+      { type: "text", text: " é", allCaps: false, italic: true },
+    ])
   })
 })
 
