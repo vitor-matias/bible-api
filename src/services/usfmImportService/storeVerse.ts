@@ -100,7 +100,9 @@ const breaksToSpaces = (text: string): string =>
 const leadingBreakToSpace = (text: string): string => {
   const words = text.trimStart()
   const spacing = text.slice(0, text.length - words.length)
-  return spacing.includes("\n") ? ` ${words}` : text
+  if (!spacing.includes("\n")) return text
+  // Punctuation that closes the line before takes no space.
+  return /^[,.;:!?»)”’…]/.test(words) ? words : ` ${words}`
 }
 
 const trailingBreakToSpace = (text: string): string => {

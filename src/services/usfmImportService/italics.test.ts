@@ -89,6 +89,19 @@ fim
     )
   })
 
+  it("take no space before punctuation that opens the next line", async () => {
+    const joined = async (span: string) =>
+      (await verseOf(`\\p\n\\v 1 temente ao ${span}\n, filha de Hilquias`)).text
+        .map((part) => part.text)
+        .join("")
+    for (const span of [
+      String.raw`\it Senhor\it*`,
+      String.raw`\it \+nd Senhor\+nd*\it*`,
+    ]) {
+      assert.equal(await joined(span), "temente ao Senhor, filha de Hilquias")
+    }
+  })
+
   it("keep the words of a span that runs over two lines apart", async () => {
     const verse = await verseOf(String.raw`\p
 \v 1 \it Não
