@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { createFakeRedis } from "../testing/fakeRedis"
-import { verifyEmbeddingIndex } from "./embeddingIndex"
+import { verifyEmbeddingIndex, verifyIndexOrInvalidate } from "./embeddingIndex"
 import { assertRedisModules } from "./requireRedisModules"
 
 // A fake whose FT.INFO reports the given states, one per call, then the last.
@@ -49,6 +49,35 @@ describe("verifyEmbeddingIndex", () => {
 
       await assert.rejects(verifyEmbeddingIndex(fake.client), /holds/)
     }
+  })
+})
+
+describe("verifyIndexOrInvalidate", () => {
+  const MARKER = "importComplete:test"
+  const check = async (info: () => unknown) => {
+    const fake = createFakeRedis(undefined, info)
+    await storeVectors(fake, 2)
+    await fake.client.set(MARKER, "1")
+    const ok = await verifyIndexOrInvalidate(fake.client, MARKER)
+    return { ok, marked: fake.strings.has(MARKER) }
+  }
+
+  it("drops the completion marker only for a real shortfall", async () => {
+    const info = (num_docs: number) => () => ({
+      indexing: 0,
+      num_docs,
+      hash_indexing_failures: 0,
+    })
+    assert.deepEqual(await check(info(2)), { ok: true, marked: true })
+    assert.deepEqual(await check(info(1)), { ok: false, marked: false })
+  })
+
+  // Dropping it would flush and re-embed data there is nothing wrong with.
+  it("keeps the marker when the check itself fails", async () => {
+    const loading = () => {
+      throw new Error("LOADING Redis is loading the dataset in memory")
+    }
+    assert.deepEqual(await check(loading), { ok: false, marked: true })
   })
 })
 

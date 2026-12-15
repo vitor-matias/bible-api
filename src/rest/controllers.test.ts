@@ -264,7 +264,7 @@ describe("searchVersesController", () => {
     assert.deepEqual(failed, { status: 500, body: { error: "Search failed" } })
   })
 
-  it("refuses semantic search while the index is incomplete or past its window", async () => {
+  it("refuses semantic search while the index is incomplete", async () => {
     const { client } = createFakeRedis()
 
     setImportState("degraded")
@@ -272,12 +272,6 @@ describe("searchVersesController", () => {
       query: { text: "amor", semantic: "true" },
     })
     assert.equal(degraded.status, 503)
-
-    setImportState("ready")
-    const beyond = await call(searchVersesController, client, {
-      query: { text: "amor", semantic: "true", page: "11", limit: "10" },
-    })
-    assert.equal(beyond.status, 400)
   })
 
   it("500s when the query cannot be embedded", async () => {

@@ -1668,7 +1668,10 @@ const episodeOf = (item: string, rawTitle: string): Episode => {
     title,
     theme: title.replace(/^\s*Dia \d+\s*[-–]\s*/, ""),
     // The priests as speakersOf has them, full names (priestsOf stops at «Duarte da Cunha»).
-    priest: spoken.length > 1 ? spoken.slice(1).join(" e o ") : priestsOf(description),
+    priest:
+      spoken.length > 1
+        ? spoken.slice(1).join(" e o ")
+        : priestsOf(description),
     ...withSpeakers(withHandles(spoken, INSTAGRAM)),
     url: /<enclosure url="([^"]+)"/.exec(item)?.[1] ?? "",
     duration: seconds(field(item, "itunes:duration")),

@@ -15,7 +15,7 @@ import { retryFailedEmbeddings } from "./services/usfmImportService/retryEmbeddi
 import { EMBEDDING_FAILURES_KEY } from "./services/usfmImportService/storeChapter"
 import { generateQueryEmbedding } from "./services/voyage/embeddings"
 import { createTaskPool } from "./util/concurrency"
-import { verifyEmbeddingIndex } from "./util/embeddingIndex"
+import { verifyIndexOrInvalidate } from "./util/embeddingIndex"
 import { FILE_HASHES_KEY } from "./util/fileHashes"
 import { flushDatabase } from "./util/flushDatabase"
 import {
@@ -171,25 +171,6 @@ function createImportClient() {
   return client
 }
 
-// A stored vector the index skipped raises no error of its own, so the index is
-// checked against the stored vectors. Retrying chapters cannot repair a skipped
-// vector, so on a shortfall the completion marker is dropped: the next start
-// reimports instead of serving a partial index as complete.
-async function verifyIndexOrInvalidate(
-  client: ReturnType<typeof createClient>,
-): Promise<boolean> {
-  try {
-    await verifyEmbeddingIndex(client)
-    return true
-  } catch (error) {
-    await client.del(IMPORT_COMPLETE_KEY)
-    console.warn(
-      `WARNING: the embedding index is incomplete, so the import is not marked complete and the next start will reimport: ${error}`,
-    )
-    return false
-  }
-}
-
 // Re-embeds the chapters recorded as failed and, once none are left and the
 // index checks out, lifts the degraded state.
 async function reembedFailedChapters(): Promise<void> {
@@ -204,7 +185,7 @@ async function reembedFailedChapters(): Promise<void> {
       return
     }
 
-    if (await verifyIndexOrInvalidate(client)) {
+    if (await verifyIndexOrInvalidate(client, IMPORT_COMPLETE_KEY)) {
       setImportState("ready")
     }
   } finally {
@@ -284,7 +265,7 @@ async function loadFilesIntoMemory(): Promise<ImportOutcome> {
     if ((await client.sCard(EMBEDDING_FAILURES_KEY)) > 0) {
       return "indexUnverified"
     }
-    return (await verifyIndexOrInvalidate(client))
+    return (await verifyIndexOrInvalidate(client, IMPORT_COMPLETE_KEY))
       ? "complete"
       : "indexIncomplete"
   } finally {
