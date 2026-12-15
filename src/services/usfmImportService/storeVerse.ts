@@ -163,7 +163,7 @@ const isItalic = (part: Verse["text"][number]) =>
 
 // Consecutive parts that, without the \it marks, were one text part. A part
 // joins the one before it when either is italic and it is text, neither is the
-// divine name, and the one before holds words of its own (an empty quote or
+// divine name, and the one before holds words of its own or opens the line (an empty quote or
 // the zero-width space of a verse number is a split the marks did not make).
 // The embedding text and the search values both come from these runs.
 const unsplitRuns = (parts: Verse["text"]): Verse["text"][] => {
@@ -175,6 +175,9 @@ const unsplitRuns = (parts: Verse["text"]): Verse["text"][] => {
       part.type === "text" &&
       !part.allCaps &&
       (previous.type === "text" ||
+        // A paragraph opened on the same line (its words, or a space before a
+        // span), as against one that ends the line.
+        (previous.type === "paragraph" && !previous.text.includes("\n")) ||
         (previous.type === "quote" &&
           previous.text.replace(/\u200B/g, "").trim() !== "")) &&
       !("allCaps" in previous && previous.allCaps) &&
@@ -331,7 +334,7 @@ export const storeVerse = async (
   // runs across a span still matches.
   for (const run of unsplitRuns(verseData.text.slice(firstNew))) {
     if (run.length < 2) continue
-    const [head, ...tail] = run as (_Text | Quote)[]
+    const [head, ...tail] = run as (_Text | Quote | Paragraph)[]
     head.normalizedText = normalizeText(run.map((t) => t.text).join(""))
     for (const part of tail) part.normalizedText = ""
   }

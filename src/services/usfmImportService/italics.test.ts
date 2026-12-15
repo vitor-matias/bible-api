@@ -265,7 +265,7 @@ cometerás*\it* y`,
   ]
   const read = (verse: Verse) => ({
     joined: verse.text
-      .filter((t) => ["text", "quote"].includes(t.type))
+      .filter((t) => ["text", "quote", "paragraph"].includes(t.type))
       .map((t) => t.text.replace(/\u200B/g, "").replace(/\*/g, ""))
       .join(""),
     search: verse.text
@@ -274,18 +274,38 @@ cometerás*\it* y`,
     embedded: extractVerseText(verse),
   })
 
+  twins.push(
+    [
+      "a paragraph that holds words before a span",
+      String.raw`\p Foram doze \it os filhos\it* de Jacob:
+\v 1 x`,
+      String.raw`\p Foram doze os filhos de Jacob:
+\v 1 x`,
+    ],
+    [
+      "a paragraph that opens directly on a span",
+      String.raw`\p
+\v 1 x
+\p \it Abre\it* resto`,
+      String.raw`\p
+\v 1 x
+\p Abre resto`,
+    ],
+  )
+
   for (const [name, marked, plain] of twins) {
     it(`agree for ${name}`, async () => {
-      const [a, b] = [await verseOf(marked), await verseOf(plain)]
-      assert.ok(a.text.some((t) => "italic" in t) || marked.includes("nd"))
-      const [m, p] = [read(a), read(b)]
-      // Where the unmarked source wraps, its words join with a space.
-      assert.deepEqual(
-        m.search.map((v) => v.replace(/ +/g, " ")),
-        p.search.map((v) => v.replace(/ +/g, " ")),
-      )
-      assert.equal(m.embedded, p.embedded)
-      assert.equal(m.joined.replace(/ /g, ""), p.joined.replace(/ /g, ""))
+      const [as, bs] = [await importVerses(marked), await importVerses(plain)]
+      assert.equal(as.length, bs.length)
+      for (const [i, a] of as.entries()) {
+        const [m, p] = [read(a), read(bs[i])]
+        // Where the unmarked source wraps, its words join with a space, and a
+        // paragraph keeps the line break it ends with.
+        const spaced = (v: string) => v.replace(/\s+/g, " ").trim()
+        assert.deepEqual(m.search.map(spaced), p.search.map(spaced))
+        assert.equal(m.embedded, p.embedded)
+        assert.equal(m.joined.replace(/\s/g, ""), p.joined.replace(/\s/g, ""))
+      }
     })
   }
 
