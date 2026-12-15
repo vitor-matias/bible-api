@@ -570,6 +570,8 @@ const VERSE_FIXES: Record<number, Record<string, Record<number, number>>> = {
   317: { "luk 11": { 40: 348.22 }, "luk 12": { 1: 471.06 } },
   318: { "luk 15": { 28: 767.99 } },
   319: { "luk 19": { 30: 791.21 } },
+  // Verse 1 follows the heading's pause, not the heading's end Whisper gives.
+  335: { "1co 9": { 1: 284.85 } },
 }
 
 // Readings whose detected start is wrong: after their heading had begun,
@@ -649,6 +651,11 @@ const HEADING_FIXES: Record<number, Record<string, number>> = {
   319: { "luk 19": 600.96 },
   320: { "luk 21": 379.82, "luk 22": 636.52 },
   321: { "luk 23": 286.5 },
+  // Started inside the jingle before the heading (or, 1co 9, at its «9»): set just before the voice.
+  335: { "1co 9": 280.65 },
+  338: { "pro 28": 742.1 },
+  340: { "pro 28": 727.25 },
+  346: { "gal 5": 533.65 },
 }
 
 // A part's spoken title whose end fell before its chapter's number was said
