@@ -188,7 +188,7 @@ const splitNestedNames = (objects: USFMVerseObject[]): USFMVerseObject[] =>
 const isItalicObject = (o?: USFMVerseObject): boolean =>
   o?.tag === "it" || o?.italic === true
 
-const isEmptyQuote = (o: USFMVerseObject): boolean => !o.text
+const isEmptyQuote = (o: USFMVerseObject): boolean => !o.text?.trim()
 
 // Headings and references are one line each: usfm-js ends them at the first
 // \it and sends the rest of the line after it as objects of their own, which

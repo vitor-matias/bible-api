@@ -148,6 +148,18 @@ fim
     })
   }
 
+  // With a space after it, the marker alone on a line holds that and the break.
+  for (const marker of ["\\q1", "\\q1 "]) {
+    it(`are the line's own after ${JSON.stringify(marker)} alone on the line before`, async () => {
+      const verse = await verseOf(
+        `\\p\n\\v 1 Texto\n${marker}\n\\it linha\\it*`,
+      )
+      assert.deepEqual(parts(verse).slice(1), [
+        { type: "quote", text: "linha", identLevel: 1, italic: true },
+      ])
+    })
+  }
+
   it("read a line break inside a span as one outside it", async () => {
     const joined = async (body: string) =>
       (await verseOf(`\\p\n\\v 1 ${body}`)).text
