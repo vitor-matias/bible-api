@@ -92,14 +92,28 @@ export const parseFootnote = (rawContent: string): _Footnote[] => {
 const italicWords = (o: USFMVerseObject): string =>
   (o.text ?? "") + (o.children ?? []).map(italicWords).join("")
 
+// Runs of spacing that hold a line break become one space. Plain string work at
+// the two ends: the patterns for it backtrack on long runs of spaces.
+const breaksToSpaces = (text: string): string =>
+  text.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run))
+
+const leadingBreakToSpace = (text: string): string => {
+  const words = text.trimStart()
+  const spacing = text.slice(0, text.length - words.length)
+  return spacing.includes("\n") ? ` ${words}` : text
+}
+
+const trailingBreakToSpace = (text: string): string => {
+  const words = text.trimEnd()
+  return text.slice(words.length).includes("\n") ? `${words} ` : text
+}
+
 // Italic words keep their spacing: a line break inside the span, as at its
 // edges, is the space between two words, where the usual cleaning below drops
 // it and would glue them.
 const spanText = (o: USFMVerseObject): string =>
   o.tag === "it"
-    ? italicWords(o)
-        .replace(/\s*\n\s*/g, " ")
-        .replace(/\*/g, "")
+    ? breaksToSpaces(italicWords(o)).replace(/\*/g, "")
     : (o.text ?? "").replace(/[*\n]/g, "")
 
 // \it and \nd come from the parser as objects of their own, with the words in
@@ -156,42 +170,40 @@ const isEmptyQuote = (o: USFMVerseObject): boolean => !o.text
 // line go back into the element; what follows the line break stays body text.
 const HEADING_TAGS = new Set(["ms", "r", "sr", "d"])
 
+const isHeading = (o: USFMVerseObject): boolean =>
+  o.type === "section" || HEADING_TAGS.has(o.tag ?? "")
+
+// Takes the spans that go on a heading's line, and the words between them, off
+// the front of `rest`, and returns them.
+const takeHeadingWords = (rest: USFMVerseObject[]): string => {
+  let words = ""
+  for (let span = rest[0]; span?.tag === "it"; span = rest[0]) {
+    words += spanText(span)
+    rest.shift()
+    const after = rest[0]
+    if (after?.type !== "text" || !after.text) break
+    const [line, ...body] = after.text.split("\n")
+    words += line
+    // What follows the line break is body text; a break alone is nothing.
+    const bodyText = body.join("\n")
+    if (bodyText) rest[0] = { ...after, text: bodyText }
+    else rest.shift()
+    if (body.length) break
+  }
+  return words
+}
+
 const absorbHeadingSpans = (objects: USFMVerseObject[]): USFMVerseObject[] => {
-  const list = [...objects]
+  const rest = [...objects]
   const out: USFMVerseObject[] = []
-  for (let i = 0; i < list.length; i++) {
-    const element = list[i]
-    out.push(element)
-    if (
-      element.type !== "section" &&
-      !(element.tag && HEADING_TAGS.has(element.tag))
-    ) {
-      continue
-    }
+  for (let element = rest.shift(); element; element = rest.shift()) {
     const key = element.content === undefined ? "text" : "content"
-    let words = ""
-    // The element's line ends with a line break (kept in its content): a span
-    // after it starts a body line.
-    while (!(element[key] ?? "").endsWith("\n") && list[i + 1]?.tag === "it") {
-      words += spanText(list[++i])
-      const rest = list[i + 1]
-      if (rest?.type !== "text" || !rest.text) break
-      const lineEnd = rest.text.indexOf("\n")
-      if (lineEnd === -1) {
-        words += rest.text
-        i++
-        continue
-      }
-      words += rest.text.slice(0, lineEnd)
-      // What follows the break is body text; a break alone is nothing.
-      const body = rest.text.slice(lineEnd + 1)
-      if (body) list[i + 1] = { ...rest, text: body }
-      else i++
-      break
-    }
-    if (words) {
-      out[out.length - 1] = { ...element, [key]: (element[key] ?? "") + words }
-    }
+    const own = element[key] ?? ""
+    // A heading that keeps its line break is whole: a span after it starts a
+    // body line.
+    const words =
+      isHeading(element) && !own.endsWith("\n") ? takeHeadingWords(rest) : ""
+    out.push(words ? { ...element, [key]: own + words } : element)
   }
   return out
 }
@@ -297,8 +309,8 @@ export const storeVerse = async (
       let raw = verseObject.text
       if (verseObject.type === "text") {
         // A line break next to an italic span is the space between words.
-        if (isItalicObject(previous)) raw = raw.replace(/^[ \t\r]*\n\s*/, " ")
-        if (isItalicObject(next)) raw = raw.replace(/\s*\n[ \t\r]*$/, " ")
+        if (isItalicObject(previous)) raw = leadingBreakToSpace(raw)
+        if (isItalicObject(next)) raw = trailingBreakToSpace(raw)
         // Nothing but that break, before a line or the end of the verse.
         if (raw === " " && raw !== verseObject.text && !isInline(next)) continue
       }
@@ -319,7 +331,7 @@ export const storeVerse = async (
       const span = isEmptyQuote(verseObject) && isSpan(next) ? next : undefined
       // «antes», line break, \it span: the break is a space.
       const own = isItalicObject(next)
-        ? (verseObject.text ?? "").replace(/\s*\n[ \t\r]*$/, " ")
+        ? trailingBreakToSpace(verseObject.text ?? "")
         : (verseObject.text ?? "")
       const text = span ? spanText(span) : own.replace(/[*\n]/g, "")
       verseData.text.push({
