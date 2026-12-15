@@ -205,7 +205,9 @@ const absorbHeadingSpans = (objects: USFMVerseObject[]): USFMVerseObject[] => {
   const rest = [...objects]
   const out: USFMVerseObject[] = []
   for (let element = rest.shift(); element; element = rest.shift()) {
-    const key = element.content === undefined ? "text" : "content"
+    // The parser puts a heading's words in `content`, and none at all when it
+    // opens on the span; only \d, which it displays, has them in `text`.
+    const key = element.tag === "d" ? "text" : "content"
     const own = element[key] ?? ""
     // A heading that keeps its line break is whole: a span after it starts a
     // body line.

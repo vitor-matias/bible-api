@@ -482,6 +482,24 @@ corpo
     assert.ok(!verse.text.some((t) => "italic" in t))
   })
 
+  it("keep the words of an element that opens on a span", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 Antes.
+\s1 \it Prólogo\it* fim
+\r \it (cf. Mt 5,1)\it*
+\ms \it Livro\it* I
+\p
+\v 2 Corpo`)
+    assert.deepEqual(
+      verse.text.slice(1, 4).map((part) => [part.type, part.text.trim()]),
+      [
+        ["section", "Prólogo fim"],
+        ["references", "(cf. Mt 5,1)"],
+        ["section", "Livro I"],
+      ],
+    )
+  })
+
   it("keep two spans that touch in one heading", async () => {
     const verse = await verseOf(String.raw`\p
 \v 1 Antes.
