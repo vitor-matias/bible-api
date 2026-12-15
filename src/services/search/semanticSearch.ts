@@ -49,7 +49,7 @@ export const semanticSearchVerses = async (
 ): Promise<VersePage> => {
   const offset = (page - 1) * pageSize
 
-  // Defensive: the controller rejects out-of-window pages with a 400 so this
+  // Defensive: validateSearchParams rejects out-of-window pages, so this
   // ambiguous zeroed page is unreachable over HTTP, but a direct caller should
   // still not pay for an embedding it cannot use.
   if (offset >= KNN_MAX_RESULTS) {

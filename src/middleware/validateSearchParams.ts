@@ -1,4 +1,5 @@
 import type express from "express"
+import { KNN_MAX_RESULTS } from "../services/search/semanticSearch"
 import { parseNumericParam } from "../util/parseParams"
 
 // Must match the defaults searchVersesController applies when the parameters
@@ -77,6 +78,17 @@ export const validateSearchParams = (
   if (pageNumber * limitNumber > MAX_SEARCH_RESULTS) {
     return res.status(400).json({
       error: `page x limit cannot exceed ${MAX_SEARCH_RESULTS} results`,
+    })
+  }
+
+  // Past the KNN window the service can only answer with zeroed totals,
+  // which reads as "no matches" rather than "beyond the search window".
+  if (
+    req.query.semantic === "true" &&
+    (pageNumber - 1) * limitNumber >= KNN_MAX_RESULTS
+  ) {
+    return res.status(400).json({
+      error: `Semantic search returns at most ${KNN_MAX_RESULTS} results; the requested page is beyond that window`,
     })
   }
 

@@ -108,4 +108,18 @@ describe("validateSearchParams", () => {
       assert.deepEqual(sent.body, { error })
     }
   })
+
+  // Checked here, ahead of the limiter: a request sure to be refused must not
+  // spend the strict semantic budget.
+  it("rejects semantic pages past the KNN window, and only semantic ones", () => {
+    const at = (page: string, semantic?: string) =>
+      run(validateSearchParams, { text: "amor", limit: "10", page, semantic })
+
+    assert.equal(at("10", "true").passed, true)
+    const beyond = at("11", "true")
+    assert.equal(beyond.passed, false)
+    assert.equal(beyond.sent.status, 400)
+    assert.equal(at("11").passed, true)
+    assert.equal(at("11", "false").passed, true)
+  })
 })

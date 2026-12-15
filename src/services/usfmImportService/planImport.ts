@@ -1,4 +1,7 @@
+import * as path from "node:path"
 import { checkSourceFiles, FILE_HASHES_KEY } from "../../util/fileHashes"
+import { getBookId } from "../book/getBookId"
+import { readBook } from "./readBook"
 
 type PlanClient = {
   exists(key: string): Promise<number>
@@ -53,6 +56,17 @@ export const planImport = async (
     return undefined
   }
   if (source.message) console.info(source.message)
+
+  // Every file, changed or not: the import reads them all, and one it cannot
+  // read must stop it here, not once the stored data is being deleted.
+  for (const file of source.files) {
+    try {
+      const book = await readBook(path.join(options.filePath as string, file)) // NOSONAR
+      getBookId(book)
+    } catch (error) {
+      return keep(`cannot read ${file}`, error)
+    }
+  }
 
   try {
     await options.pingEmbeddings()
