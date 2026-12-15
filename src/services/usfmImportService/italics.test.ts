@@ -458,6 +458,19 @@ corpo
     assert.ok(!verse.text.some((t) => "italic" in t))
   })
 
+  it("keep two spans that touch in one heading", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 Antes.
+\s1 Livro \it I\it*\it II\it*
+\p
+\v 2 Corpo`)
+    assert.equal(
+      verse.text.find((part) => part.type === "section")?.text,
+      "Livro III",
+    )
+    assert.ok(!verse.text.some((part) => "italic" in part))
+  })
+
   it("does not take a body line that starts with a span", async () => {
     const verse = await verseOf(String.raw`\p
 \v 1 Texto

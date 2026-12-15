@@ -183,6 +183,7 @@ const takeHeadingWords = (rest: USFMVerseObject[]): string => {
     words += spanText(span)
     rest.shift()
     const after = rest[0]
+    if (after?.tag === "it") continue
     if (after?.type !== "text" || !after.text) break
     const [line, ...body] = after.text.split("\n")
     words += line
