@@ -102,6 +102,29 @@ fim
     }
   })
 
+  // The break and the comma come in two objects, with the mark between them.
+  for (const [where, body, line] of [
+    ["a span", "a \\it palavra\n\\it*, disse", "a palavra, disse"],
+    ["a span, before a word", "a \\it palavra\n\\it*disse", "a palavra disse"],
+    [
+      "a line that is a span",
+      "a\n\\q1 \\it palavra\n\\it*, disse",
+      "palavra, disse",
+    ],
+    [
+      "a line that is a span, before a word",
+      "a\n\\q1 \\it palavra\n\\it*disse",
+      "palavra disse",
+    ],
+    ["the words before a span", "palavra\n\\it , disse\\it*", "palavra, disse"],
+  ]) {
+    it(`put no space before punctuation after a line break that ends ${where}`, async () => {
+      const verse = await verseOf(`\\p\n\\v 1 ${body}`)
+      const read = verse.text.map((part) => part.text).join("")
+      assert.ok(read.endsWith(line), JSON.stringify(read))
+    })
+  }
+
   it("read a line break inside a span as one outside it", async () => {
     const joined = async (body: string) =>
       (await verseOf(`\\p\n\\v 1 ${body}`)).text

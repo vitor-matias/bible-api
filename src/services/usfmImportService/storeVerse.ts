@@ -98,10 +98,13 @@ const breakBefore = (next: string): string =>
   next !== "" && ",.;:!?»)”’…".includes(next) ? "" : " "
 
 // Runs of spacing that hold a line break become one space. Plain string work at
-// the two ends: the patterns for it backtrack on long runs of spaces.
-const breaksToSpaces = (text: string): string =>
+// the two ends: the patterns for it backtrack on long runs of spaces. A break
+// that ends the text stands before `next`, what is read after it.
+const breaksToSpaces = (text: string, next = ""): string =>
   text.replace(/\s+/g, (run: string, at: number) =>
-    run.includes("\n") ? breakBefore(text.charAt(at + run.length)) : run,
+    run.includes("\n")
+      ? breakBefore(text.charAt(at + run.length) || next.charAt(0))
+      : run,
   )
 
 const leadingBreakToSpace = (text: string): string => {
@@ -110,18 +113,27 @@ const leadingBreakToSpace = (text: string): string => {
   return spacing.includes("\n") ? breakBefore(words.charAt(0)) + words : text
 }
 
-const trailingBreakToSpace = (text: string): string => {
+const trailingBreakToSpace = (text: string, next: string): string => {
   const words = text.trimEnd()
-  return text.slice(words.length).includes("\n") ? `${words} ` : text
+  return text.slice(words.length).includes("\n")
+    ? words + breakBefore(next.charAt(0))
+    : text
 }
 
 // Italic words keep their spacing: a line break inside the span, as at its
 // edges, is the space between two words, where the usual cleaning below drops
 // it and would glue them.
-const spanText = (o: USFMVerseObject): string =>
+const spanText = (o: USFMVerseObject, next?: USFMVerseObject): string =>
   o.tag === "it"
-    ? breaksToSpaces(italicWords(o)).replace(/\*/g, "")
+    ? breaksToSpaces(italicWords(o), inlineWords(next)).replace(/\*/g, "")
     : (o.text ?? "").replace(/[*\n]/g, "")
+
+const isInline = (o?: USFMVerseObject): boolean =>
+  o?.type === "text" || o?.tag === "it" || o?.tag === "nd"
+
+// The words of what follows on the same line; none for a new line or a note.
+const inlineWords = (o?: USFMVerseObject): string =>
+  o && isInline(o) ? italicWords(o) : ""
 
 // \it and \nd come from the parser as objects of their own, with the words in
 // `text`.
@@ -185,7 +197,7 @@ const isHeading = (o: USFMVerseObject): boolean =>
 const takeHeadingWords = (rest: USFMVerseObject[]): string => {
   let words = ""
   for (let span = rest[0]; span?.tag === "it"; span = rest[0]) {
-    words += spanText(span)
+    words += spanText(span, rest[1])
     rest.shift()
     const after = rest[0]
     if (after?.tag === "it") continue
@@ -217,9 +229,6 @@ const absorbHeadingSpans = (objects: USFMVerseObject[]): USFMVerseObject[] => {
   }
   return out
 }
-
-const isInline = (o?: USFMVerseObject): boolean =>
-  o?.type === "text" || o?.tag === "it" || o?.tag === "nd"
 
 const isItalic = (part: Verse["text"][number]) =>
   "italic" in part && part.italic === true
@@ -302,7 +311,7 @@ export const storeVerse = async (
       continue
     }
     if (verseObject.tag === "it") {
-      const text = spanText(verseObject)
+      const text = spanText(verseObject, next)
       if (text) {
         verseData.text.push({
           type: "text",
@@ -320,7 +329,8 @@ export const storeVerse = async (
       if (verseObject.type === "text") {
         // A line break next to an italic span is the space between words.
         if (isItalicObject(previous)) raw = leadingBreakToSpace(raw)
-        if (isItalicObject(next)) raw = trailingBreakToSpace(raw)
+        if (isItalicObject(next))
+          raw = trailingBreakToSpace(raw, inlineWords(next))
         // Nothing but that break, before a line or the end of the verse.
         if (raw === " " && raw !== verseObject.text && !isInline(next)) continue
       }
@@ -341,9 +351,11 @@ export const storeVerse = async (
       const span = isEmptyQuote(verseObject) && isSpan(next) ? next : undefined
       // «antes», line break, \it span: the break is a space.
       const own = isItalicObject(next)
-        ? trailingBreakToSpace(verseObject.text ?? "")
+        ? trailingBreakToSpace(verseObject.text ?? "", inlineWords(next))
         : (verseObject.text ?? "")
-      const text = span ? spanText(span) : own.replace(/[*\n]/g, "")
+      const text = span
+        ? spanText(span, objects[index + 2])
+        : own.replace(/[*\n]/g, "")
       verseData.text.push({
         type: "quote",
         text,
