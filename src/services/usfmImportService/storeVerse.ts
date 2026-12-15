@@ -73,7 +73,10 @@ const parseFootnotePart = (
  * becomes its own entry. Asterisks survive: they are stripped only as part of
  * a closing marker, so a literal "*" in the prose is kept.
  */
-export const parseFootnote = (content: string): _Footnote[] => {
+export const parseFootnote = (rawContent: string): _Footnote[] => {
+  // An \it span's closing marker leaves no space: a note's «\it isto\it*.»
+  // reads «isto.», where the general marker rule below would give «isto .».
+  const content = rawContent.replace(/\\\+?it\*/g, "")
   const footnotes: _Footnote[] = []
   for (const [index, part] of content.split(/\\fp\s*/).entries()) {
     const footnote = parseFootnotePart(part, index > 0)
@@ -83,6 +86,31 @@ export const parseFootnote = (content: string): _Footnote[] => {
   }
   return footnotes
 }
+
+// \it and \nd come from the parser as objects of their own, with the words in
+// `text`.
+const isSpan = (o?: USFMVerseObject): o is USFMVerseObject =>
+  (o?.tag === "it" || o?.tag === "nd") && Boolean(o.text)
+
+// What an \it span holds: the parser puts the lines after its first, and any
+// nested marker, in `children`.
+const italicWords = (o: USFMVerseObject): string =>
+  (o.text ?? "") + (o.children ?? []).map(italicWords).join("")
+
+// Italic words keep their spacing: a line break inside the span, as at its
+// edges, is the space between two words, where the usual cleaning below drops
+// it and would glue them.
+const spanText = (o: USFMVerseObject): string =>
+  o.tag === "it"
+    ? italicWords(o)
+        .replace(/\s*\n\s*/g, " ")
+        .replace(/\*/g, "")
+    : (o.text ?? "").replace(/[*\n]/g, "")
+
+const isEmptyQuote = (o: USFMVerseObject): boolean => !o.text
+
+const isInline = (o?: USFMVerseObject): boolean =>
+  o?.type === "text" || o?.tag === "it" || o?.tag === "nd"
 
 export const storeVerse = async (
   client: ReturnType<typeof createClient>,
@@ -121,12 +149,41 @@ export const storeVerse = async (
   }
 
   const titles: { at: number; overlap: boolean }[] = []
-  for (const verseObject of verseObjects) {
+  for (const [index, verseObject] of verseObjects.entries()) {
+    const previous = verseObjects[index - 1]
+    const next = verseObjects[index + 1]
+    // After an empty quote a span is the quote's own text (below).
     if (
+      isSpan(verseObject) &&
+      previous?.type === "quote" &&
+      isEmptyQuote(previous)
+    ) {
+      continue
+    }
+    if (verseObject.tag === "it") {
+      const text = spanText(verseObject)
+      if (text) {
+        verseData.text.push({
+          type: "text",
+          text,
+          normalizedText: normalizeText(text),
+          allCaps: false,
+          italic: true,
+        })
+      }
+    } else if (
       (verseObject.type === "text" || verseObject?.tag === "nd") &&
       verseObject.text
     ) {
-      const text = verseObject.text?.replace(/[*\n]/g, "")
+      let raw = verseObject.text
+      if (verseObject.type === "text") {
+        // A line break next to an italic span is the space between words.
+        if (previous?.tag === "it") raw = raw.replace(/^[ \t\r]*\n\s*/, " ")
+        if (next?.tag === "it") raw = raw.replace(/\s*\n[ \t\r]*$/, " ")
+        // Nothing but that break, before a line or the end of the verse.
+        if (raw === " " && raw !== verseObject.text && !isInline(next)) continue
+      }
+      const text = raw.replace(/[*\n]/g, "")
       verseData.text.push({
         type: "text",
         text,
@@ -134,12 +191,22 @@ export const storeVerse = async (
         allCaps: verseObject?.tag === "nd",
       })
     } else if (verseObject.type === "quote") {
-      const text = verseObject.text?.replace(/[*\n]/g, "") ?? ""
+      // A line that is one span («\q1 \it linha\it*», «\q1 \nd Senhor\nd* ...»)
+      // comes as an empty quote and the span after it. The readers drop an
+      // empty quote, line break and all, so the span's words become the
+      // quote's. A quote with the zero-width space, a verse number's place, is
+      // not empty and keeps its shape.
+      const span = isEmptyQuote(verseObject) && isSpan(next) ? next : undefined
+      const text = span
+        ? spanText(span)
+        : (verseObject.text?.replace(/[*\n]/g, "") ?? "")
       verseData.text.push({
         type: "quote",
         text,
         normalizedText: normalizeText(text),
         identLevel: Number.parseInt(verseObject.tag?.split("q")[1] ?? "1", 10),
+        ...(span?.tag === "nd" && { allCaps: true }),
+        ...(span?.tag === "it" && { italic: true }),
       })
     } else if (
       verseObject.type === "paragraph" &&
@@ -206,11 +273,27 @@ export const storeVerse = async (
  * references, and the zero-width spaces that mark empty quote tags.
  */
 export const extractVerseText = (verseData: Verse): string => {
-  return verseData.text
-    .filter(
-      (t) => t.type === "text" || t.type === "quote" || t.type === "paragraph",
-    )
-    .map((t) => t.text.replace(/\u200B/g, "").trim())
+  const pieces: string[] = []
+  let previousItalic = false
+  // False after a part left out (a note, a heading) or at the start.
+  let adjacent = false
+  for (const t of verseData.text) {
+    if (t.type !== "text" && t.type !== "quote" && t.type !== "paragraph") {
+      adjacent = false
+      continue
+    }
+    const text = t.text.replace(/\u200B/g, "")
+    const italic = "italic" in t && t.italic === true
+    // An italic span is words in the middle of a sentence: it joins the text
+    // around it as it was written, so a marked verse embeds as the unmarked one.
+    const glue = adjacent && t.type === "text" && (italic || previousItalic)
+    previousItalic = italic
+    adjacent = true
+    if (glue) pieces[pieces.length - 1] += text
+    else pieces.push(text)
+  }
+  return pieces
+    .map((piece) => piece.trim())
     .filter(Boolean)
     .join(" ")
 }

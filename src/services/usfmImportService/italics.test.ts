@@ -1,0 +1,258 @@
+import assert from "node:assert/strict"
+import { describe, it } from "node:test"
+import { createFakeRedis } from "../../testing/fakeRedis"
+import type { TaskPool } from "../../util/concurrency"
+import { verseKey } from "../verse/getVerse"
+import { extractBookIntro } from "./bookIntroUtils"
+import { parseUsfm } from "./readBook"
+import { storeBook } from "./storeBook"
+import { extractVerseText, parseFootnote } from "./storeVerse"
+
+const idlePool: TaskPool = { submit: () => {}, drain: async () => {} }
+
+// The verses of chapter 1 as the import stores them (verse 0 first), from the
+// USFM that follows `\c 1`.
+const importVerses = async (body: string): Promise<Verse[]> => {
+  const fake = createFakeRedis()
+  await storeBook(
+    fake.client,
+    parseUsfm(String.raw`\id GEN
+\toc1 Génesis
+\c 1
+${body}
+`),
+    "01_Genesis.usfm",
+    idlePool,
+  )
+  const verses: Verse[] = []
+  for (let n = 0; n < 10; n++) {
+    const verse = fake.json.get(verseKey("gen", 1, n)) as Verse | undefined
+    if (verse) verses.push(verse)
+  }
+  return verses
+}
+
+// Parts without their normalizedText, which only repeats the text.
+const parts = (verse: Verse) =>
+  verse.text.map((part) => {
+    const { normalizedText: _, ...rest } = part as Record<string, unknown>
+    return rest
+  })
+
+const verseOf = async (body: string, number = 1) =>
+  (await importVerses(body)).find((verse) => verse.number === number) as Verse
+
+describe("italic words", () => {
+  it("come out as a text part with italic: true; unmarked parts gain no field", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 Foi dito: \it Não cometerás\it*. Eu digo.`)
+    assert.deepEqual(verse.text, [
+      {
+        type: "text",
+        text: "Foi dito: ",
+        normalizedText: "foi dito: ",
+        allCaps: false,
+      },
+      {
+        type: "text",
+        text: "Não cometerás",
+        normalizedText: "nao cometeras",
+        allCaps: false,
+        italic: true,
+      },
+      {
+        type: "text",
+        text: ". Eu digo.",
+        normalizedText: ". eu digo.",
+        allCaps: false,
+      },
+    ])
+    assert.ok(!("italic" in verse.text[0]))
+    assert.ok(!("italic" in verse.text[2]))
+  })
+
+  it("keep the line break after the mark from creating a part or gluing words", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 a \it b\it*
+\it c\it*
+fim
+\q1 linha \it d\it*
+\q1 outra`)
+    assert.deepEqual(
+      verse.text.map((part) => part.text),
+      ["a ", "b", " ", "c", " fim", "linha ", "d", "outra"],
+    )
+  })
+
+  it("read back exactly, with no part for a break before a line or the end", async () => {
+    const body = String.raw`\p
+\v 1 Foi dito: \it Não cometerás\it*. Eu digo.
+\v 2 Dito \it a\it*
+\q1 linha
+\v 3 fim \it z\it*
+`
+    assert.equal(
+      (await verseOf(body, 1)).text.map((part) => part.text).join(""),
+      "Foi dito: Não cometerás. Eu digo.",
+    )
+    assert.deepEqual(
+      (await verseOf(body, 2)).text.map((part) => part.type),
+      ["text", "text", "quote"],
+    )
+    assert.deepEqual(
+      (await verseOf(body, 3)).text.map((part) => part.text),
+      ["fim ", "z"],
+    )
+  })
+
+  it("keep the words of a span that runs over two lines apart", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 \it Não
+cometerás\it* nada`)
+    assert.deepEqual(
+      verse.text.map((part) => part.text),
+      ["Não cometerás", " nada"],
+    )
+  })
+})
+
+describe("a poetry line that is one span", () => {
+  it("is one quote carrying italic: true", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 Texto
+\q1 \it linha\it*
+\q2 \it outra\it* e mais`)
+    assert.deepEqual(parts(verse), [
+      { type: "text", text: "Texto", allCaps: false },
+      { type: "quote", text: "linha", identLevel: 1, italic: true },
+      { type: "quote", text: "outra", identLevel: 2, italic: true },
+      { type: "text", text: " e mais", allCaps: false },
+    ])
+    assert.equal((verse.text[1] as Quote).normalizedText, "linha")
+  })
+
+  it("is one quote carrying allCaps: true for the divine name", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 Texto
+\q1 \nd Senhor\nd* é o seu nome.
+\q1 Plain`)
+    assert.deepEqual(parts(verse), [
+      { type: "text", text: "Texto", allCaps: false },
+      { type: "quote", text: "Senhor", identLevel: 1, allCaps: true },
+      { type: "text", text: " é o seu nome.", allCaps: false },
+      { type: "quote", text: "Plain", identLevel: 1 },
+    ])
+  })
+
+  it("keeps the zero-width space's quote apart from the span after a verse number", async () => {
+    const verses = await importVerses(String.raw`\p
+\v 46 Texto
+\q1
+\v 47 \it Deus\it* grande
+\q1
+\v 48 \nd Senhor\nd* é`)
+    const second = verses.find((verse) => verse.number === 2) as Verse
+    const third = verses.find((verse) => verse.number === 3) as Verse
+    assert.deepEqual(parts(second), [
+      { type: "quote", text: "​", identLevel: 1 },
+      { type: "text", text: "Deus", allCaps: false, italic: true },
+      { type: "text", text: " grande", allCaps: false },
+    ])
+    assert.deepEqual(parts(third), [
+      { type: "quote", text: "​", identLevel: 1 },
+      { type: "text", text: "Senhor", allCaps: true },
+      { type: "text", text: " é", allCaps: false },
+    ])
+  })
+})
+
+describe("embedding text of a marked verse", () => {
+  const embedded = async (body: string) => extractVerseText(await verseOf(body))
+
+  it("equals that of the unmarked verse, with no space inside the sentence", async () => {
+    const marked = await embedded(String.raw`\p
+\v 1 Foi dito: \it Não cometerás adultério\it*. Eu vos digo \it a\it* \it b\it*
+\q1 \it linha\it*
+\q1 \nd Senhor\nd* é
+\q1 fim`)
+    const plain = await embedded(String.raw`\p
+\v 1 Foi dito: Não cometerás adultério. Eu vos digo a b
+\q1 linha
+\q1 \nd Senhor\nd* é
+\q1 fim`)
+    assert.equal(
+      marked,
+      "Foi dito: Não cometerás adultério. Eu vos digo a b linha Senhor é fim",
+    )
+    assert.equal(marked, plain)
+    // The old shape of a line made of the divine name embeds the same.
+    assert.equal(
+      extractVerseText({
+        ...(await verseOf(String.raw`\p
+\v 1 x`)),
+        text: [
+          { type: "quote", text: "", normalizedText: "", identLevel: 1 },
+          {
+            type: "text",
+            text: "Senhor",
+            normalizedText: "senhor",
+            allCaps: true,
+          },
+        ],
+      }),
+      "Senhor",
+    )
+  })
+
+  it("does not glue an italic part to text across a note", () => {
+    const text = (value: string, italic?: true) =>
+      ({
+        type: "text",
+        text: value,
+        normalizedText: value,
+        allCaps: false,
+        ...(italic && { italic }),
+      }) as const
+    const verse = {
+      text: [
+        text("antes"),
+        { type: "footnote", text: "n", reference: "" },
+        text("it", true),
+        text(" depois"),
+      ],
+    } as Verse
+    assert.equal(extractVerseText(verse), "antes it depois")
+  })
+})
+
+describe("footnotes and introductions with italics", () => {
+  it("keep a note's italic words and the punctuation right after them", () => {
+    assert.deepEqual(
+      parseFootnote(
+        String.raw`+ \fr 1.1 \ft Ver \it isto\it*. E \+it aquilo\+it*, sim.\f*`,
+      ),
+      [
+        {
+          type: "footnote",
+          text: "Ver isto. E aquilo, sim.",
+          reference: "1.1",
+        },
+      ],
+    )
+  })
+
+  it("keep an introduction's italic words", () => {
+    const intro = extractBookIntro(
+      parseUsfm(String.raw`\id GEN
+\toc1 Génesis
+\ip Dito \it Não\it*. Fim \it Sim\it*
+\c 1
+\p
+\v 1 x
+`).headers,
+    )
+    assert.deepEqual(intro, [
+      { type: "introParagraph", text: "Dito Não. Fim Sim" },
+    ])
+  })
+})
