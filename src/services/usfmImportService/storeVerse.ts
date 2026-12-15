@@ -93,9 +93,9 @@ const italicWords = (o: USFMVerseObject): string =>
   (o.text ?? "") + (o.children ?? []).map(italicWords).join("")
 
 // What a line break between words stands for: a space, but nothing before
-// punctuation that closes the line before.
+// punctuation that closes the line before, or where there is a space already.
 const breakBefore = (next: string): string =>
-  next !== "" && ",.;:!?»)”’…".includes(next) ? "" : " "
+  next !== "" && (",.;:!?»)”’…".includes(next) || !next.trim()) ? "" : " "
 
 // Runs of spacing that hold a line break become one space. Plain string work at
 // the two ends: the patterns for it backtrack on long runs of spaces. A break
@@ -107,10 +107,11 @@ const breaksToSpaces = (text: string, next = ""): string =>
       : run,
   )
 
-const leadingBreakToSpace = (text: string): string => {
+const leadingBreakToSpace = (text: string, previous: string): string => {
   const words = text.trimStart()
   const spacing = text.slice(0, text.length - words.length)
-  return spacing.includes("\n") ? breakBefore(words.charAt(0)) + words : text
+  if (!spacing.includes("\n")) return text
+  return (/\s$/.test(previous) ? "" : breakBefore(words.charAt(0))) + words
 }
 
 const trailingBreakToSpace = (text: string, next: string): string => {
@@ -149,7 +150,7 @@ const hasNestedName = (o: USFMVerseObject): boolean =>
 // becomes the pieces it is made of, in order: italic words, the name (an \nd
 // that is also italic), italic words. The name keeps the split a plain \nd makes.
 const splitNestedNames = (objects: USFMVerseObject[]): USFMVerseObject[] =>
-  objects.flatMap((o) => {
+  objects.flatMap((o, at) => {
     if (o.tag !== "it" || !hasNestedName(o)) return [o]
     const pieces: USFMVerseObject[] = []
     let words = o.text ?? ""
@@ -157,23 +158,29 @@ const splitNestedNames = (objects: USFMVerseObject[]): USFMVerseObject[] =>
       if (words) pieces.push({ tag: "it", type: "text", text: words })
       words = ""
     }
-    const walk = (children: USFMVerseObject[]) => {
-      for (const child of children) {
+    // `after`: the words that follow these children.
+    const walk = (children: USFMVerseObject[], after: string) => {
+      for (const [i, child] of children.entries()) {
+        const next =
+          children
+            .slice(i + 1)
+            .map(italicWords)
+            .join("") || after
         if (isNestedName(child)) {
           flush()
           pieces.push({
             tag: "nd",
             type: "text",
-            text: breaksToSpaces(italicWords(child)),
+            text: breaksToSpaces(italicWords(child), next),
             italic: true,
           })
         } else {
           words += child.text ?? ""
-          walk(child.children ?? [])
+          walk(child.children ?? [], next)
         }
       }
     }
-    walk(o.children ?? [])
+    walk(o.children ?? [], inlineWords(objects[at + 1]))
     flush()
     return pieces
   })
@@ -328,7 +335,8 @@ export const storeVerse = async (
       let raw = verseObject.text
       if (verseObject.type === "text") {
         // A line break next to an italic span is the space between words.
-        if (isItalicObject(previous)) raw = leadingBreakToSpace(raw)
+        if (isItalicObject(previous))
+          raw = leadingBreakToSpace(raw, verseData.text.at(-1)?.text ?? "")
         if (isItalicObject(next))
           raw = trailingBreakToSpace(raw, inlineWords(next))
         // Nothing but that break, before a line or the end of the verse.

@@ -125,6 +125,29 @@ fim
     })
   }
 
+  // Wherever the break and the marks fall, the verse reads, and is searched,
+  // as it would without the marks.
+  for (const [body, words] of [
+    ["a \\it palavra\n\\it* disse", "a palavra disse"],
+    ["a \\it palavra \\it*\ndisse", "a palavra disse"],
+    ["a \\it ao \\+nd Senhor\\+nd*\n\\it* disse", "a ao Senhor disse"],
+    ["a \\it ao \\+nd Senhor\n\\+nd*, filha\\it* b", "a ao Senhor, filha b"],
+    ["a \\it ao \\+nd Senhor\n\\+nd* filha\\it* b", "a ao Senhor filha b"],
+    ["a \\it ao \\+nd Senhor\n\\+nd*\\it*, filha", "a ao Senhor, filha"],
+    ["a \\it ao \\+nd Senhor\n\\+nd*filha\\it* b", "a ao Senhor filha b"],
+  ]) {
+    it(`read one space or none at the break in ${JSON.stringify(body)}`, async () => {
+      const verse = await verseOf(`\\p\n\\v 1 ${body}`)
+      assert.equal(
+        verse.text
+          .map((part) => part.text)
+          .join("")
+          .trim(),
+        words,
+      )
+    })
+  }
+
   it("read a line break inside a span as one outside it", async () => {
     const joined = async (body: string) =>
       (await verseOf(`\\p\n\\v 1 ${body}`)).text
