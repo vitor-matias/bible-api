@@ -87,11 +87,6 @@ export const parseFootnote = (rawContent: string): _Footnote[] => {
   return footnotes
 }
 
-// \it and \nd come from the parser as objects of their own, with the words in
-// `text`.
-const isSpan = (o?: USFMVerseObject): o is USFMVerseObject =>
-  (o?.tag === "it" || o?.tag === "nd") && Boolean(o.text)
-
 // What an \it span holds: the parser puts the lines after its first, and any
 // nested marker, in `children`.
 const italicWords = (o: USFMVerseObject): string =>
@@ -107,10 +102,88 @@ const spanText = (o: USFMVerseObject): string =>
         .replace(/\*/g, "")
     : (o.text ?? "").replace(/[*\n]/g, "")
 
+// \it and \nd come from the parser as objects of their own, with the words in
+// `text`.
+const isSpan = (o?: USFMVerseObject): o is USFMVerseObject =>
+  o?.tag === "it" ? italicWords(o) !== "" : o?.tag === "nd" && Boolean(o.text)
+
 const isEmptyQuote = (o: USFMVerseObject): boolean => !o.text
+
+// Headings and references are one line each: usfm-js ends them at the first
+// \it and sends the rest of the line after it as objects of their own, which
+// would read as body text. The span's words (marks dropped) and the rest of the
+// line go back into the element; what follows the line break stays body text.
+const HEADING_TAGS = new Set(["ms", "r", "sr", "d"])
+
+const absorbHeadingSpans = (objects: USFMVerseObject[]): USFMVerseObject[] => {
+  const list = [...objects]
+  const out: USFMVerseObject[] = []
+  for (let i = 0; i < list.length; i++) {
+    const element = list[i]
+    out.push(element)
+    if (
+      element.type !== "section" &&
+      !(element.tag && HEADING_TAGS.has(element.tag))
+    ) {
+      continue
+    }
+    const key = element.content === undefined ? "text" : "content"
+    let words = ""
+    // The element's line ends with a line break (kept in its content): a span
+    // after it starts a body line.
+    while (!(element[key] ?? "").endsWith("\n") && list[i + 1]?.tag === "it") {
+      words += spanText(list[++i])
+      const rest = list[i + 1]
+      if (rest?.type !== "text" || !rest.text) break
+      const lineEnd = rest.text.indexOf("\n")
+      if (lineEnd === -1) {
+        words += rest.text
+        i++
+        continue
+      }
+      words += rest.text.slice(0, lineEnd)
+      // What follows the break is body text; a break alone is nothing.
+      const body = rest.text.slice(lineEnd + 1)
+      if (body) list[i + 1] = { ...rest, text: body }
+      else i++
+      break
+    }
+    if (words) {
+      out[out.length - 1] = { ...element, [key]: (element[key] ?? "") + words }
+    }
+  }
+  return out
+}
 
 const isInline = (o?: USFMVerseObject): boolean =>
   o?.type === "text" || o?.tag === "it" || o?.tag === "nd"
+
+const isItalic = (part: Verse["text"][number]) =>
+  "italic" in part && part.italic === true
+
+// Consecutive parts that, without the \it marks, were one text part. A part
+// joins the one before it when either is italic and it is text, neither is the
+// divine name, and the one before holds words of its own (an empty quote or
+// the zero-width space of a verse number is a split the marks did not make).
+// The embedding text and the search values both come from these runs.
+const unsplitRuns = (parts: Verse["text"]): Verse["text"][] => {
+  const runs: Verse["text"][] = []
+  for (const part of parts) {
+    const previous = runs.at(-1)?.at(-1)
+    const joins =
+      previous !== undefined &&
+      part.type === "text" &&
+      !part.allCaps &&
+      (previous.type === "text" ||
+        (previous.type === "quote" &&
+          previous.text.replace(/\u200B/g, "").trim() !== "")) &&
+      !("allCaps" in previous && previous.allCaps) &&
+      (isItalic(part) || isItalic(previous))
+    if (joins) runs.at(-1)?.push(part)
+    else runs.push([part])
+  }
+  return runs
+}
 
 export const storeVerse = async (
   client: ReturnType<typeof createClient>,
@@ -149,9 +222,11 @@ export const storeVerse = async (
   }
 
   const titles: { at: number; overlap: boolean }[] = []
-  for (const [index, verseObject] of verseObjects.entries()) {
-    const previous = verseObjects[index - 1]
-    const next = verseObjects[index + 1]
+  const objects = absorbHeadingSpans(verseObjects)
+  const firstNew = verseData.text.length
+  for (const [index, verseObject] of objects.entries()) {
+    const previous = objects[index - 1]
+    const next = objects[index + 1]
     // After an empty quote a span is the quote's own text (below).
     if (
       isSpan(verseObject) &&
@@ -197,9 +272,12 @@ export const storeVerse = async (
       // quote's. A quote with the zero-width space, a verse number's place, is
       // not empty and keeps its shape.
       const span = isEmptyQuote(verseObject) && isSpan(next) ? next : undefined
-      const text = span
-        ? spanText(span)
-        : (verseObject.text?.replace(/[*\n]/g, "") ?? "")
+      // «antes», line break, \it span: the break is a space.
+      const own =
+        next?.tag === "it"
+          ? (verseObject.text ?? "").replace(/\s*\n[ \t\r]*$/, " ")
+          : (verseObject.text ?? "")
+      const text = span ? spanText(span) : own.replace(/[*\n]/g, "")
       verseData.text.push({
         type: "quote",
         text,
@@ -247,6 +325,17 @@ export const storeVerse = async (
     }
   }
 
+  // Where \it marks split what would have been one text part, the first piece
+  // carries the whole part's normalizedText and the others none, so the search
+  // index holds the values it would hold for the unmarked text: a phrase that
+  // runs across a span still matches.
+  for (const run of unsplitRuns(verseData.text.slice(firstNew))) {
+    if (run.length < 2) continue
+    const [head, ...tail] = run as (_Text | Quote)[]
+    head.normalizedText = normalizeText(run.map((t) => t.text).join(""))
+    for (const part of tail) part.normalizedText = ""
+  }
+
   // A heading's \nd Senhor\nd* and the words after it come apart from it, as
   // text: «Julgamento do » alone was Ez 30's title. The heading runs to the
   // paragraph, as the app reads it.
@@ -273,27 +362,14 @@ export const storeVerse = async (
  * references, and the zero-width spaces that mark empty quote tags.
  */
 export const extractVerseText = (verseData: Verse): string => {
-  const pieces: string[] = []
-  let previousItalic = false
-  // False after a part left out (a note, a heading) or at the start.
-  let adjacent = false
-  for (const t of verseData.text) {
-    if (t.type !== "text" && t.type !== "quote" && t.type !== "paragraph") {
-      adjacent = false
-      continue
-    }
-    const text = t.text.replace(/\u200B/g, "")
-    const italic = "italic" in t && t.italic === true
-    // An italic span is words in the middle of a sentence: it joins the text
-    // around it as it was written, so a marked verse embeds as the unmarked one.
-    const glue = adjacent && t.type === "text" && (italic || previousItalic)
-    previousItalic = italic
-    adjacent = true
-    if (glue) pieces[pieces.length - 1] += text
-    else pieces.push(text)
-  }
-  return pieces
-    .map((piece) => piece.trim())
+  return unsplitRuns(verseData.text)
+    .filter(([head]) => ["text", "quote", "paragraph"].includes(head.type))
+    .map((run) =>
+      run
+        .map((t) => t.text.replace(/\u200B/g, ""))
+        .join("")
+        .trim(),
+    )
     .filter(Boolean)
     .join(" ")
 }

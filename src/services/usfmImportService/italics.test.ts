@@ -46,26 +46,10 @@ describe("italic words", () => {
   it("come out as a text part with italic: true; unmarked parts gain no field", async () => {
     const verse = await verseOf(String.raw`\p
 \v 1 Foi dito: \it Não cometerás\it*. Eu digo.`)
-    assert.deepEqual(verse.text, [
-      {
-        type: "text",
-        text: "Foi dito: ",
-        normalizedText: "foi dito: ",
-        allCaps: false,
-      },
-      {
-        type: "text",
-        text: "Não cometerás",
-        normalizedText: "nao cometeras",
-        allCaps: false,
-        italic: true,
-      },
-      {
-        type: "text",
-        text: ". Eu digo.",
-        normalizedText: ". eu digo.",
-        allCaps: false,
-      },
+    assert.deepEqual(parts(verse), [
+      { type: "text", text: "Foi dito: ", allCaps: false },
+      { type: "text", text: "Não cometerás", allCaps: false, italic: true },
+      { type: "text", text: ". Eu digo.", allCaps: false },
     ])
     assert.ok(!("italic" in verse.text[0]))
     assert.ok(!("italic" in verse.text[2]))
@@ -222,6 +206,143 @@ describe("embedding text of a marked verse", () => {
       ],
     } as Verse
     assert.equal(extractVerseText(verse), "antes it depois")
+  })
+})
+
+// Marked and unmarked versions of the same verses must read, search and embed
+// alike: the same words, the same normalizedText values for the index, the same
+// embedding text.
+describe("marked verses against their unmarked twins", () => {
+  const twins: [string, string, string][] = [
+    [
+      "a sentence with a span",
+      String.raw`\p
+\v 1 Foi dito: \it Não cometerás adultério\it*. Eu vos digo`,
+      String.raw`\p
+\v 1 Foi dito: Não cometerás adultério. Eu vos digo`,
+    ],
+    [
+      "spans, a line break before one and after another",
+      String.raw`\p
+\v 1 a \it b\it* c \it d\it* e
+\it g\it*
+h`,
+      String.raw`\p
+\v 1 a b c d e g h`,
+    ],
+    [
+      "poetry lines, spans at the start and the middle",
+      String.raw`\q1
+\v 1 Deus
+\q1 \it linha\it* e mais
+\q2 antes
+\it meio\it* fim
+\q1 \it
+d\it*
+\q1 depois`,
+      String.raw`\q1
+\v 1 Deus
+\q1 linha e mais
+\q2 antes meio fim
+\q1 d
+\q1 depois`,
+    ],
+    [
+      "a span over two lines, with a note's asterisk",
+      String.raw`\p
+\v 1 x \it Não
+cometerás*\it* y`,
+      String.raw`\p
+\v 1 x Não cometerás y`,
+    ],
+    [
+      "the divine name next to a span",
+      String.raw`\p
+\v 1 O \nd Senhor\nd* \it disse\it* \it a\it*\nd Deus\nd*`,
+      String.raw`\p
+\v 1 O \nd Senhor\nd* disse a\nd Deus\nd*`,
+    ],
+  ]
+  const read = (verse: Verse) => ({
+    joined: verse.text
+      .filter((t) => ["text", "quote"].includes(t.type))
+      .map((t) => t.text.replace(/\u200B/g, "").replace(/\*/g, ""))
+      .join(""),
+    search: verse.text
+      .map((t) => ("normalizedText" in t ? t.normalizedText : ""))
+      .filter(Boolean),
+    embedded: extractVerseText(verse),
+  })
+
+  for (const [name, marked, plain] of twins) {
+    it(`agree for ${name}`, async () => {
+      const [a, b] = [await verseOf(marked), await verseOf(plain)]
+      assert.ok(a.text.some((t) => "italic" in t) || marked.includes("nd"))
+      const [m, p] = [read(a), read(b)]
+      // Where the unmarked source wraps, its words join with a space.
+      assert.deepEqual(
+        m.search.map((v) => v.replace(/ +/g, " ")),
+        p.search.map((v) => v.replace(/ +/g, " ")),
+      )
+      assert.equal(m.embedded, p.embedded)
+      assert.equal(m.joined.replace(/ /g, ""), p.joined.replace(/ /g, ""))
+    })
+  }
+
+  it("keeps the whole unsplit text in the first piece's normalizedText", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 Foi dito: \it Não cometerás adultério\it*. Eu digo`)
+    assert.deepEqual(
+      verse.text.map((t) => (t as _Text).normalizedText),
+      ["foi dito: nao cometeras adulterio. eu digo", "", ""],
+    )
+  })
+})
+
+describe("italics in headings and references", () => {
+  it("keep their words in the element and leave the body alone", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 Texto
+\s1 Título \it x\it* fim
+Corpo
+\r (Mt \it 1\it*,2) fim
+\sr ref \it a\it* b
+\ms Livro \it I\it* II
+\d Salmo \it d\it* e
+\s2 H \it i\it*
+corpo
+\v 2 w`)
+    assert.deepEqual(
+      verse.text.map((t) => [t.type, t.text]),
+      [
+        ["text", "Texto"],
+        ["section", "Título x fim"],
+        ["text", "Corpo"],
+        ["references", "(Mt 1,2) fim"],
+        ["references", "ref a b"],
+        ["section", "Livro I II"],
+        ["section", "H i"],
+        ["text", "corpo"],
+      ],
+    )
+    assert.ok(!verse.text.some((t) => "italic" in t))
+  })
+
+  it("does not take a body line that starts with a span", async () => {
+    const verse = await verseOf(String.raw`\p
+\v 1 Texto
+\s1 Título
+\it Corpo\it* e mais
+\v 2 w`)
+    assert.deepEqual(
+      verse.text.map((t) => [t.type, t.text]),
+      [
+        ["text", "Texto"],
+        ["section", "Título"],
+        ["text", "Corpo"],
+        ["text", " e mais"],
+      ],
+    )
   })
 })
 
