@@ -102,6 +102,30 @@ fim
     }
   })
 
+  it("read a line break inside a span as one outside it", async () => {
+    const joined = async (body: string) =>
+      (await verseOf(`\\p\n\\v 1 ${body}`)).text
+        .map((part) => part.text)
+        .join("")
+    assert.equal(
+      await joined("\\it Não cometerás\n, disse ele\\it*"),
+      "Não cometerás, disse ele",
+    )
+    assert.equal(
+      await joined("\\it ao \\+nd Senhor\\+nd*\n, filha\\it*"),
+      "ao Senhor, filha",
+    )
+    // A name over two lines was glued: «SenhorDeus».
+    assert.equal(
+      await joined("\\it ao \\+nd Senhor\nDeus\\+nd* dos céus\\it*"),
+      "ao Senhor Deus dos céus",
+    )
+    assert.equal(
+      await joined("a\n\\q1 \\it \\+nd Senhor\nDeus\\+nd* vem\\it*"),
+      "aSenhor Deus vem",
+    )
+  })
+
   it("keep the words of a span that runs over two lines apart", async () => {
     const verse = await verseOf(String.raw`\p
 \v 1 \it Não
@@ -461,12 +485,12 @@ corpo
   it("keep two spans that touch in one heading", async () => {
     const verse = await verseOf(String.raw`\p
 \v 1 Antes.
-\s1 Livro \it I\it*\it II\it*
+\s1 Livro \it I\it*\it II\it* fim
 \p
 \v 2 Corpo`)
     assert.equal(
       verse.text.find((part) => part.type === "section")?.text,
-      "Livro III",
+      "Livro III fim",
     )
     assert.ok(!verse.text.some((part) => "italic" in part))
   })

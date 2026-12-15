@@ -92,17 +92,22 @@ export const parseFootnote = (rawContent: string): _Footnote[] => {
 const italicWords = (o: USFMVerseObject): string =>
   (o.text ?? "") + (o.children ?? []).map(italicWords).join("")
 
+// What a line break between words stands for: a space, but nothing before
+// punctuation that closes the line before.
+const breakBefore = (next: string): string =>
+  next !== "" && ",.;:!?»)”’…".includes(next) ? "" : " "
+
 // Runs of spacing that hold a line break become one space. Plain string work at
 // the two ends: the patterns for it backtrack on long runs of spaces.
 const breaksToSpaces = (text: string): string =>
-  text.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run))
+  text.replace(/\s+/g, (run: string, at: number) =>
+    run.includes("\n") ? breakBefore(text.charAt(at + run.length)) : run,
+  )
 
 const leadingBreakToSpace = (text: string): string => {
   const words = text.trimStart()
   const spacing = text.slice(0, text.length - words.length)
-  if (!spacing.includes("\n")) return text
-  // Punctuation that closes the line before takes no space.
-  return /^[,.;:!?»)”’…]/.test(words) ? words : ` ${words}`
+  return spacing.includes("\n") ? breakBefore(words.charAt(0)) + words : text
 }
 
 const trailingBreakToSpace = (text: string): string => {
@@ -147,7 +152,7 @@ const splitNestedNames = (objects: USFMVerseObject[]): USFMVerseObject[] =>
           pieces.push({
             tag: "nd",
             type: "text",
-            text: italicWords(child),
+            text: breaksToSpaces(italicWords(child)),
             italic: true,
           })
         } else {
