@@ -44,6 +44,13 @@ const isBlank = (o: USFMVerseObject) =>
   (o.type === "text" || o.type === "quote" || o.type === "paragraph") &&
   !(o.text ?? o.nextChar ?? "").replace(/\u200B/g, "").trim()
 
+// What \ca says, without the parentheses and spacing it is typed with:
+// "(113, 1-8)" is "113,1-8".
+const alternateNumber = (front: USFMVerse): string =>
+  front.verseObjects
+    .find((o) => o.tag === "ca")
+    ?.content?.replace(/[()\s]/g, "") ?? ""
+
 const compareVerseLabels = (
   a: [string, USFMVerse],
   b: [string, USFMVerse],
@@ -86,6 +93,10 @@ export const storeChapter = async (
   // Tracks an empty quote (like \q1) that appears at the end of a verse, so it can
   // be applied to the beginning of the next verse.
   let pendingQuote: USFMVerseObject | null = null
+
+  const { front } = chapter
+  const alternate = front && alternateNumber(front)
+  if (alternate) front.extra = { ...front.extra, alternateNumber: alternate }
 
   const verseEntries = Object.entries(chapter).sort(compareVerseLabels)
 
