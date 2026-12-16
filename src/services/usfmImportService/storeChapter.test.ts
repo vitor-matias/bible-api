@@ -210,4 +210,34 @@ describe("storeChapter", () => {
       /pedra.*afastarei/,
     )
   })
+
+  // The edition prints it beside the psalm's own number.
+  it("keeps a psalm's other number (\\ca) on verse 0, and none where there is none", async () => {
+    const book = usfm.toJSON(String.raw`\id PSA
+\c 113
+\s2 GRANDEZA E BONDADE
+\q1
+\v 1 Louvai.
+\c 114
+\ca (113, 1-8)\ca*
+\s2 HINO PASCAL
+\q1
+\v 1 Quando Israel saiu do Egito,
+`)
+    const fake = createFakeRedis()
+    const { pool } = capturingPool()
+    for (const c of ["113", "114"]) {
+      await storeChapter(fake.client, "psa", 21, +c, book.chapters[c], pool)
+    }
+
+    const verse = (c: number, n: number) =>
+      fake.json.get(`verse:psa:${c}:${n}`) as Verse
+    assert.equal(verse(114, 0).alternateNumber, "113,1-8")
+    assert.deepEqual(
+      verse(114, 0).text.map((t) => t.text),
+      ["HINO PASCAL"],
+    )
+    assert.ok(!("alternateNumber" in verse(114, 1)))
+    assert.ok(!("alternateNumber" in verse(113, 0)))
+  })
 })

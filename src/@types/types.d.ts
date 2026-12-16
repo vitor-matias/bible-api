@@ -149,6 +149,9 @@ type Verse = {
   // Set on verse 0 of a chapter that opens with a supplement ("A"): the
   // chapter mark printed there instead of the chapter number.
   chapterLabel?: string
+  // Set on verse 0 of a chapter with a \ca: its number in the other numbering,
+  // as printed beside its own ("113,9-26" for Psalm 115, in the liturgy's).
+  alternateNumber?: string
   // Set on the last verse of such a supplement: the chapter number is printed
   // at the heading it ends with, where the numbered text starts.
   chapterNumberStarts?: boolean
