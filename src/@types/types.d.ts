@@ -53,6 +53,10 @@ type USFMVerseObject = {
   nextChar?: string
   // On a heading inside a Greek supplement (see greekAdditions.ts).
   supplement?: boolean
+  // The lines after an \\it span's first, and markers nested in it.
+  children?: USFMVerseObject[]
+  // Set by the import on a divine name that sits inside an \\it span.
+  italic?: boolean
 }
 
 type Book = {
@@ -172,6 +176,8 @@ type _Text = {
   text: string
   normalizedText: string
   allCaps?: boolean
+  // Set only on text marked \it; absent otherwise.
+  italic?: boolean
 }
 
 type _Footnote = {
@@ -191,6 +197,9 @@ type Quote = {
   text: string
   normalizedText: string
   identLevel: number
+  // A poetry line that is one \nd or \it span: the span's marks ride on the quote.
+  allCaps?: boolean
+  italic?: boolean
 }
 
 type References = {
