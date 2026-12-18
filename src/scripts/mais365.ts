@@ -1318,9 +1318,15 @@ const timeReading = async (
   if (range && start !== undefined && firstVerse !== undefined) {
     // A heading the first pass dropped («Provérbios 9, 1 a 6», Dia 191) is in
     // a fresh one; without it the app skips past the chapter's name.
-    found =
-      findTitle(transcript.words, start, firstVerse, chapter) ??
-      findTitle(await transcript.freshWords(), start, firstVerse, chapter)
+    found = findTitle(transcript.words, start, firstVerse, chapter)
+    // As the verse times: a failed pass costs the title, not the day.
+    found ??= await transcript
+      .freshWords()
+      .then((words) => findTitle(words, start, firstVerse, chapter))
+      .catch((error: unknown) => {
+        report(`fresh pass failed, ${String(error)}`)
+        return undefined
+      })
   }
   // Its end in the silence after the number, not by the next word's late
   // time: there the app's skip let «1 a 7»'s «um» through («Provérbios um um»).
