@@ -654,7 +654,7 @@ const HEADING_FIXES: Record<number, Record<string, number>> = {
 // A reading's spoken title (its chapter's name and verses), where the cached
 // transcript missed it; Whisper run again with word timestamps hears it there.
 const TITLE_FIXES: Record<number, Record<string, { start: number; end: number }>> = {
-  191: { "pro 9": { start: 645.24, end: 646.92 } },
+  191: { "pro 9": { start: 645.04, end: 646.92 } },
 }
 
 // A part's spoken title whose end fell before its chapter's number was said
