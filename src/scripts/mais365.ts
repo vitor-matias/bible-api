@@ -651,12 +651,6 @@ const HEADING_FIXES: Record<number, Record<string, number>> = {
   321: { "luk 23": 286.5 },
 }
 
-// A reading's spoken title (its chapter's name and verses), where the cached
-// transcript missed it; Whisper run again with word timestamps hears it there.
-const TITLE_FIXES: Record<number, Record<string, { start: number; end: number }>> = {
-  191: { "pro 9": { start: 645.04, end: 646.92 } },
-}
-
 // A part's spoken title whose end fell before its chapter's number was said
 // («Provérbios 16» cut to «Provérbios»).
 const TITLE_END_FIXES: Record<number, Record<string, number>> = {
@@ -1320,10 +1314,14 @@ const timeReading = async (
   else if (aligned.anchored < total * 0.6)
     report(`${aligned.anchored}/${total} anchored`)
   const firstVerse = aligned?.times[0]?.[1]
-  const found =
-    range && start !== undefined && firstVerse !== undefined
-      ? findTitle(transcript.words, start, firstVerse, chapter)
-      : undefined
+  let found: ReturnType<typeof findTitle>
+  if (range && start !== undefined && firstVerse !== undefined) {
+    // A heading the first pass dropped («Provérbios 9, 1 a 6», Dia 191) is in
+    // a fresh one; without it the app skips past the chapter's name.
+    found =
+      findTitle(transcript.words, start, firstVerse, chapter) ??
+      findTitle(await transcript.freshWords(), start, firstVerse, chapter)
+  }
   // Its end in the silence after the number, not by the next word's late
   // time: there the app's skip let «1 a 7»'s «um» through («Provérbios um um»).
   const named = found && {
@@ -1353,7 +1351,6 @@ const timeReading = async (
       ? times
       : [[0, Math.round((at - 0.1) * 100) / 100], ...times]
   }
-  const titled = TITLE_FIXES[day]?.[`${bookId} ${chapter}`] ?? named
   const timing: Timing = {
     day,
     title,
@@ -1361,9 +1358,9 @@ const timeReading = async (
     start: start ?? null,
     end: heardEnd ?? end ?? null,
     ...(range && { range }),
-    ...(titled && {
-      titleStart: titled.start,
-      titleEnd: TITLE_END_FIXES[day]?.[`${bookId} ${chapter}`] ?? titled.end,
+    ...(named && {
+      titleStart: named.start,
+      titleEnd: TITLE_END_FIXES[day]?.[`${bookId} ${chapter}`] ?? named.end,
     }),
     ...(aligned && {
       verses: beforeVoice(
