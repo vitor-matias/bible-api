@@ -651,6 +651,12 @@ const HEADING_FIXES: Record<number, Record<string, number>> = {
   321: { "luk 23": 286.5 },
 }
 
+// A reading's spoken title (its chapter's name and verses), where the cached
+// transcript missed it; Whisper run again with word timestamps hears it there.
+const TITLE_FIXES: Record<number, Record<string, { start: number; end: number }>> = {
+  191: { "pro 9": { start: 645.24, end: 646.92 } },
+}
+
 // A part's spoken title whose end fell before its chapter's number was said
 // («Provérbios 16» cut to «Provérbios»).
 const TITLE_END_FIXES: Record<number, Record<string, number>> = {
@@ -1347,6 +1353,7 @@ const timeReading = async (
       ? times
       : [[0, Math.round((at - 0.1) * 100) / 100], ...times]
   }
+  const titled = TITLE_FIXES[day]?.[`${bookId} ${chapter}`] ?? named
   const timing: Timing = {
     day,
     title,
@@ -1354,9 +1361,9 @@ const timeReading = async (
     start: start ?? null,
     end: heardEnd ?? end ?? null,
     ...(range && { range }),
-    ...(named && {
-      titleStart: named.start,
-      titleEnd: TITLE_END_FIXES[day]?.[`${bookId} ${chapter}`] ?? named.end,
+    ...(titled && {
+      titleStart: titled.start,
+      titleEnd: TITLE_END_FIXES[day]?.[`${bookId} ${chapter}`] ?? titled.end,
     }),
     ...(aligned && {
       verses: beforeVoice(
