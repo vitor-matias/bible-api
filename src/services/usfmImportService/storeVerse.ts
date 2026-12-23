@@ -304,7 +304,12 @@ export const storeVerse = async (
   }
 
   const titles: { at: number; overlap: boolean }[] = []
-  const objects = splitNestedNames(absorbHeadingSpans(verseObjects))
+  // \mt inside a chapter is a part's title (Isaiah's three): the released apps
+  // draw \ms and don't know \mt. A book's own \mt is a header, not read here.
+  const headed = verseObjects.map((o) =>
+    o.tag === "mt" ? { ...o, tag: "ms" } : o,
+  )
+  const objects = splitNestedNames(absorbHeadingSpans(headed))
   const firstNew = verseData.text.length
   for (const [index, verseObject] of objects.entries()) {
     const previous = objects[index - 1]
