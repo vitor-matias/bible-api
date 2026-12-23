@@ -241,3 +241,37 @@ describe("storeChapter", () => {
     assert.ok(!("alternateNumber" in verse(113, 0)))
   })
 })
+
+// Isaiah's three part titles are \mt lines inside the book.
+describe("storeChapter and a \\mt inside the book", () => {
+  it("keeps it as an \\ms section of the chapter's front", async () => {
+    const fake = createFakeRedis()
+    const book = usfm.toJSON(String.raw`\id ISA
+\mt ISAÍAS
+\c 56
+\mt TERCEIRO ISAÍAS
+\sr (56,1-66,24)
+\p
+\v 1 Assim fala o Senhor.
+`)
+    await storeChapter(
+      fake.client,
+      "isa",
+      23,
+      56,
+      book.chapters["56"],
+      capturingPool().pool,
+    )
+
+    const front = fake.json.get("verse:isa:56:0") as Verse
+    assert.deepEqual(
+      front.text.map((t) => [t.type, "tag" in t ? t.tag : "", t.text]),
+      [
+        ["section", "ms", "TERCEIRO ISAÍAS"],
+        ["references", "", "(56,1-66,24)"],
+        ["paragraph", "", "\n"],
+      ],
+    )
+    assert.equal(front.numberLabel, "front")
+  })
+})
