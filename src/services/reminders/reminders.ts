@@ -203,6 +203,20 @@ const NEW_COUNT_TTL_SECONDS = 2 * 24 * 60 * 60
 
 export type SaveResult = "saved" | "full" | "limited"
 
+// An older client sends no activeOn, but sends its subscription whenever the
+// app opens: today. A date ahead (a wrong clock) would hold off the back-off,
+// and a delayed PUT from before the latest activity doesn't move it back.
+const latestActivity = async (
+  client: RedisClient,
+  storedKey: string | null,
+  sent: string | undefined,
+  today: string,
+) => {
+  const claimed = sent && sent < today ? sent : today
+  const known = storedKey ? await client.hGet(storedKey, "activeOn") : null
+  return known && known > claimed ? known : claimed
+}
+
 // "full" when the reminder is new and the cap is reached; "limited" when its
 // source has added too many today. The cap check and the write are not
 // atomic, so concurrent sign-ups can pass the cap by a few; it bounds
@@ -227,15 +241,12 @@ export const saveReminder = async (
   // minute after the user switched it on.
   const local = localNow(reminder.timeZone, now)
   const sentToday = isNew && local.time >= reminder.time
-  // An older client sends no activeOn, but sends its subscription whenever the
-  // app opens: today. A date ahead (a wrong clock) would hold off the back-off.
-  let activeOn =
-    reminder.activeOn && reminder.activeOn < local.date
-      ? reminder.activeOn
-      : local.date
-  // A delayed PUT from before the latest activity doesn't move it back.
-  const known = isNew ? null : await client.hGet(keyFor(id), "activeOn")
-  if (known && known > activeOn) activeOn = known
+  const activeOn = await latestActivity(
+    client,
+    isNew ? null : keyFor(id),
+    reminder.activeOn,
+    local.date,
+  )
   const write = client.multi()
   // New: whatever a push in flight left of an earlier one under this id
   // (its failures, its lastSent) must not carry over.
