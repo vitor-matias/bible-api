@@ -46,6 +46,9 @@ describe("parseReminder", () => {
     // Introductions have fractional days.
     const intro = { ...validBody(), next: { day: 6.5, title: "Introdução" } }
     assert.equal(typeof parseReminder(intro), "object")
+    // The last activity: optional, as older clients don't send it.
+    const active = { ...validBody(), activeOn: "2026-11-24" }
+    assert.equal((parseReminder(active) as Reminder).activeOn, "2026-11-24")
     const lower = { ...validBody(), timeZone: "europe/lisbon" }
     assert.equal((parseReminder(lower) as Reminder).timeZone, "Europe/Lisbon")
   })
@@ -124,6 +127,8 @@ describe("parseReminder", () => {
       ["next.day infinite", { next: { day: Infinity, title: "x" } }],
       ["next.title long", { next: { day: 1, title: "x".repeat(201) } }],
       ["next missing", { next: undefined }],
+      ["activeOn junk", { activeOn: "yesterday" }],
+      ["activeOn null", { activeOn: null }],
     ]
     for (const [name, patch] of bad) {
       const body =
@@ -314,6 +319,9 @@ describe("sendDueReminders", () => {
       reminder({ readOn: null, ...overrides }),
       new Date("2026-10-24T23:00:00Z"),
     )
+    // As stored before activeOn was: a test's first reminder starts its days.
+    const { activeOn: _, ...stored } = fake.hashes.get(key) ?? {}
+    fake.hashes.set(key, stored)
     const calls: Parameters<Send>[] = []
     let failWith: unknown
     const send: Send = async (...args) => {
@@ -348,6 +356,85 @@ describe("sendDueReminders", () => {
     await saveReminder(client, reminder({ readOn: "2026-11-27" }))
     await sendDueReminders(client, send, new Date("2026-11-27T09:00:00Z"))
     assert.equal(calls.length, 1)
+  })
+
+  describe("without activity", () => {
+    const stopping =
+      "Vamos parar os lembretes. Abra o +365 quando quiser retomar."
+    // The bodies sent by a pass at 09:00 each day of November, `from` to `to`.
+    const novemberDays = async (
+      { client, calls, send }: Awaited<ReturnType<typeof setup>>,
+      from: number,
+      to: number,
+    ) => {
+      calls.length = 0
+      for (let n = from; n <= to; n++) {
+        const day = String(n).padStart(2, "0")
+        const now = new Date(`2026-11-${day}T09:00:00Z`)
+        await sendDueReminders(client, send, now)
+      }
+      return calls.map(([, payload]) => JSON.parse(payload).notification)
+    }
+    const at = (day: string) => new Date(`2026-11-${day}T07:00:00Z`)
+
+    it("reminds for 7 days, says goodbye on the 8th, then stops until there is some", async () => {
+      const fake = await setup()
+      const active = (activeOn: string) => reminder({ readOn: null, activeOn })
+      await saveReminder(fake.client, active("2026-11-01"), at("01"))
+
+      const sent = await novemberDays(fake, 2, 20)
+      assert.deepEqual(
+        sent.map(({ body }) => body),
+        [...Array(7).fill("Ciclo de violência"), stopping],
+      )
+      assert.equal(sent[7].title, "+365")
+
+      // Sent again with no newer activity (the time changed): still silent.
+      await saveReminder(fake.client, active("2026-11-01"), at("21"))
+      assert.equal((await novemberDays(fake, 21, 21)).length, 0)
+
+      await saveReminder(fake.client, active("2026-11-22"), at("22"))
+      const resumed = await novemberDays(fake, 22, 30)
+      assert.equal(resumed.length, 9)
+      assert.equal(resumed[0].body, "Ciclo de violência")
+      assert.equal(resumed[8].body, stopping)
+    })
+
+    // Whoever lost interest never loads the client that sends activeOn.
+    it("counts a subscription stored without activeOn from its next reminder", async () => {
+      const fake = await setup()
+      assert.equal(fake.hashes.get(key)?.activeOn, undefined)
+      const sent = await novemberDays(fake, 1, 20)
+      assert.equal(sent.length, 9)
+      assert.equal(sent[7].body, "Ciclo de violência")
+      assert.equal(sent[8].body, stopping)
+    })
+
+    it("keeps a newer activity that arrives while a pass is under way", async () => {
+      const { client, hashes, send } = await setup()
+      hashes.set(key, { ...hashes.get(key), activeOn: "2026-11-01" })
+      const { set } = client
+      mock.method(client, "set", async (...args: Parameters<typeof set>) => {
+        await saveReminder(
+          client,
+          reminder({ activeOn: "2026-11-05" }),
+          at("05"),
+        )
+        return set.apply(client, args)
+      })
+      await sendDueReminders(client, send, new Date("2026-11-05T09:00:00Z"))
+      assert.equal(hashes.get(key)?.activeOn, "2026-11-05")
+      assert.equal(hashes.get(key)?.lastSent, "2026-11-05")
+    })
+
+    it("takes an older client's update, or a date ahead, as activity today", async () => {
+      const { client, hashes } = await setup()
+      for (const activeOn of [undefined, "2099-01-01"]) {
+        hashes.set(key, { ...hashes.get(key), activeOn: "2026-11-01" })
+        await saveReminder(client, reminder({ activeOn }), at("20"))
+        assert.equal(hashes.get(key)?.activeOn, "2026-11-20")
+      }
+    })
   })
 
   it("does not repeat an hour the fall-back change plays twice", async () => {
@@ -430,6 +517,8 @@ describe("sendDueReminders", () => {
       fail(undefined)
       await sendDueReminders(client, send, day(7))
       assert.equal(hashes.get(key)?.failures, "0")
+      // Some activity, or the reminders would stop before the second week.
+      await saveReminder(client, reminder({ readOn: null }), day(7))
 
       fail(new Error("encryption failed"))
       for (let n = 8; n <= 13; n++) await sendDueReminders(client, send, day(n))

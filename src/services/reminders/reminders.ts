@@ -14,6 +14,8 @@ export type Reminder = {
   timeZone: string
   readOn: string | null
   next: { day: number; title: string } | null
+  /** Last day a plan day was read or the plan opened; older clients send none. */
+  activeOn?: string
 }
 
 export type VapidConfig = {
@@ -152,7 +154,7 @@ const isDate = (value: unknown): value is string =>
 // reason it was refused.
 export const parseReminder = (body: unknown): Reminder | string => {
   if (!isObject(body)) return "Expected a JSON object"
-  const { subscription, time, timeZone, readOn, next } = body
+  const { subscription, time, timeZone, readOn, next, activeOn } = body
   if (!isObject(subscription) || !isValidEndpoint(subscription.endpoint)) {
     return "Invalid subscription endpoint"
   }
@@ -176,6 +178,7 @@ export const parseReminder = (body: unknown): Reminder | string => {
   ) {
     return "Invalid next"
   }
+  if (activeOn !== undefined && !isDate(activeOn)) return "Invalid activeOn"
   return {
     endpoint: subscription.endpoint,
     p256dh: keys.p256dh as string,
@@ -184,6 +187,7 @@ export const parseReminder = (body: unknown): Reminder | string => {
     timeZone: zone,
     readOn,
     next: next && { day: next.day as number, title: next.title as string },
+    ...(activeOn === undefined ? {} : { activeOn }),
   }
 }
 
@@ -223,6 +227,12 @@ export const saveReminder = async (
   // minute after the user switched it on.
   const local = localNow(reminder.timeZone, now)
   const sentToday = isNew && local.time >= reminder.time
+  // An older client sends no activeOn, but sends its subscription whenever the
+  // app opens: today. A date ahead (a wrong clock) would hold off the back-off.
+  const activeOn =
+    reminder.activeOn && reminder.activeOn < local.date
+      ? reminder.activeOn
+      : local.date
   const write = client.multi()
   // New: whatever a push in flight left of an earlier one under this id
   // (its failures, its lastSent) must not carry over.
@@ -236,6 +246,7 @@ export const saveReminder = async (
       timeZone: reminder.timeZone,
       readOn: reminder.readOn ?? "",
       next: JSON.stringify(reminder.next),
+      activeOn,
       ...(sentToday ? { lastSent: local.date } : {}),
     })
     .sAdd(IDS_KEY, id)
@@ -276,27 +287,44 @@ export const localNow = (timeZone: string, now: Date) => {
   }
 }
 
+// Daily for a week without activity, a goodbye the day after, then silence
+// until the client sends a newer activeOn. The app's own (local
+// notifications) does the same: mais365-reminder.service.ts.
+const LAST_DAY = 8
+const daysSince = (activeOn: string, date: string) =>
+  (Date.parse(date) - Date.parse(activeOn)) / (24 * 60 * 60 * 1000)
+
 // Due once the time has passed today, so a minute missed to a restart still
 // sends later that day, and a time skipped by a DST change sends right after.
 // lastSent stops the repeat of an hour that occurs twice.
 export const isDue = (
-  reminder: { time: string; readOn: string | null; lastSent?: string },
+  reminder: {
+    time: string
+    readOn: string | null
+    lastSent?: string
+    activeOn?: string
+  },
   local: { date: string; time: string },
 ) =>
   local.time >= reminder.time &&
   reminder.readOn !== local.date &&
-  reminder.lastSent !== local.date
+  reminder.lastSent !== local.date &&
+  (!reminder.activeOn || daysSince(reminder.activeOn, local.date) <= LAST_DAY)
 
 /**
  * In the Angular service worker's format, which shows it and opens the page on
  * tap. Introductions sit between days (6.5) and have no day number to show.
  */
-export const reminderPayload = (next: Reminder["next"]) =>
+export const reminderPayload = (next: Reminder["next"], last = false) =>
   JSON.stringify({
     notification: {
       title:
-        next && Number.isInteger(next.day) ? `+365 · Dia ${next.day}` : "+365",
-      body: next ? next.title : "A leitura de hoje espera por si.",
+        !last && next && Number.isInteger(next.day)
+          ? `+365 · Dia ${next.day}`
+          : "+365",
+      body: last
+        ? "Vamos parar os lembretes. Abra o +365 quando quiser retomar."
+        : (next?.title ?? "A leitura de hoje espera por si."),
       icon: "/icons/maskable_web_icon_x192.png",
       badge: "/icons/monochrome_icon_x512.png",
       tag: "mais365",
@@ -329,7 +357,8 @@ const unknownHost = (error: unknown) =>
 
 // One pass over every subscription. lastSent is written before the push, so a
 // reminder is tried once a day at most: a transient failure loses that day's
-// reminder rather than retrying (and possibly repeating it) every minute.
+// reminder (the goodbye too) rather than retrying (and possibly repeating it)
+// every minute.
 export const sendDueReminders = async (
   client: RedisClient,
   send: Send,
@@ -349,6 +378,7 @@ export const sendDueReminders = async (
           time: stored.time,
           readOn: stored.readOn || null,
           lastSent: stored.lastSent,
+          activeOn: stored.activeOn,
         },
         local,
       )
@@ -361,7 +391,13 @@ export const sendDueReminders = async (
       expiration: { type: "EX", value: CLAIM_TTL_SECONDS },
     })
     if (claimed === null) return
-    await client.hSet(keyFor(id), "lastSent", local.date)
+    // Stored before activeOn was: its days count from this reminder. One
+    // already there isn't rewritten: a newer one may have come in meanwhile.
+    const activeOn = stored.activeOn || local.date
+    await client.hSet(keyFor(id), {
+      lastSent: local.date,
+      ...(stored.activeOn ? {} : { activeOn }),
+    })
     // Deleted while its push was in flight: the hSet above may have left a
     // bare copy of it, which goes instead of being written into.
     const deleted = async () => {
@@ -375,7 +411,10 @@ export const sendDueReminders = async (
           endpoint: stored.endpoint,
           keys: { p256dh: stored.p256dh, auth: stored.auth },
         },
-        reminderPayload(JSON.parse(stored.next)),
+        reminderPayload(
+          JSON.parse(stored.next),
+          daysSince(activeOn, local.date) === LAST_DAY,
+        ),
         { TTL: PUSH_TTL_SECONDS, timeout: PUSH_TIMEOUT_MS },
       )
       if (await deleted()) return
