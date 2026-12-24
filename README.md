@@ -19,6 +19,12 @@ that day's time first hears from it the next day. Only endpoints on the
 browsers' push services (FCM, Apple, Mozilla, WNS) are accepted, and a
 subscription whose sends fail seven days running is dropped.
 
+After seven days without activity (`activeOn` in the `PUT` body: the last day a
+plan day was read or the +365 page opened) one last message says the reminders
+are stopping, and nothing more is sent until a later `activeOn` arrives. A `PUT`
+without it counts as activity that day; a subscription stored before it existed
+counts from its next reminder.
+
 It needs a VAPID key pair, generated once and kept:
 
 ```sh
