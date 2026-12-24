@@ -229,10 +229,13 @@ export const saveReminder = async (
   const sentToday = isNew && local.time >= reminder.time
   // An older client sends no activeOn, but sends its subscription whenever the
   // app opens: today. A date ahead (a wrong clock) would hold off the back-off.
-  const activeOn =
+  let activeOn =
     reminder.activeOn && reminder.activeOn < local.date
       ? reminder.activeOn
       : local.date
+  // A delayed PUT from before the latest activity doesn't move it back.
+  const known = isNew ? null : await client.hGet(keyFor(id), "activeOn")
+  if (known && known > activeOn) activeOn = known
   const write = client.multi()
   // New: whatever a push in flight left of an earlier one under this id
   // (its failures, its lastSent) must not carry over.

@@ -84,6 +84,8 @@ export const createFakeRedis = (
       field: string | Record<string, unknown>,
       value?: unknown,
     ) => hSet(key, typeof field === "string" ? { [field]: value } : field),
+    hGet: async (key: string, field: string) =>
+      hashes.get(key)?.[field] ?? null,
     hGetAll: async (key: string) => ({ ...(hashes.get(key) ?? {}) }),
     hIncrBy: async (key: string, field: string, by: number) => {
       const value = Number(hashes.get(key)?.[field] ?? 0) + by
