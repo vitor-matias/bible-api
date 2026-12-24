@@ -214,7 +214,9 @@ const latestActivity = async (
 ) => {
   const claimed = sent && sent < today ? sent : today
   const known = storedKey ? await client.hGet(storedKey, "activeOn") : null
-  return known && known > claimed ? known : claimed
+  if (!known || known <= claimed) return claimed
+  // Stored in a zone further east, it can be ahead of today here.
+  return known < today ? known : today
 }
 
 // "full" when the reminder is new and the cap is reached; "limited" when its
