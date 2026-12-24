@@ -427,6 +427,13 @@ describe("sendDueReminders", () => {
       assert.equal(hashes.get(key)?.lastSent, "2026-11-05")
     })
 
+    it("keeps the newest activity when an older update arrives late", async () => {
+      const { client, hashes } = await setup()
+      await saveReminder(client, reminder({ activeOn: "2026-11-20" }), at("20"))
+      await saveReminder(client, reminder({ activeOn: "2026-11-12" }), at("20"))
+      assert.equal(hashes.get(key)?.activeOn, "2026-11-20")
+    })
+
     it("takes an older client's update, or a date ahead, as activity today", async () => {
       const { client, hashes } = await setup()
       for (const activeOn of [undefined, "2099-01-01"]) {
