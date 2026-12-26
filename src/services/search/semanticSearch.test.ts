@@ -166,10 +166,35 @@ describe("semanticSearchVerses", () => {
     const { client } = await searchOver(
       Array.from({ length: 1000 }, (_, i) => key("psa", 119, i + 1)),
     )
+    await client.json.set("book:psa", "$", { chapterCount: 150 })
 
     const page = await semanticSearchVerses(client, "lei", 1, 50, ["psa"])
 
     assert.equal(page.total, MAX_VERSES_PER_CHAPTER)
+  })
+
+  it("lifts the cap for a long book of few chapters", async () => {
+    // Over a thousand verses, so the query comes back full.
+    const { client } = await searchOver(
+      Array.from({ length: 1000 }, (_, i) => key("exo", (i % 40) + 1, i + 1)),
+    )
+    await client.json.set("book:exo", "$", { chapterCount: 40 })
+
+    const page = await semanticSearchVerses(client, "aliança", 1, 50, ["exo"])
+
+    assert.equal(page.total, KNN_MAX_RESULTS)
+  })
+
+  it("counts a book named twice once", async () => {
+    const { client } = await searchOver(ranked)
+    await client.json.set("book:rom", "$", { chapterCount: 30 })
+
+    const page = await semanticSearchVerses(client, "amor", 1, 50, [
+      "rom",
+      "rom",
+    ])
+
+    assert.equal(page.total, ranked.length)
   })
 
   it("derives the verse key from the embedding id", async () => {

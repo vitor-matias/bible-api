@@ -41,6 +41,18 @@ export const capPerChapter = (
   })
 }
 
+const chapterTotal = async (
+  client: ReturnType<typeof createClient>,
+  books: string[],
+): Promise<number> => {
+  const stored = await jsonMGet<Book>(
+    client,
+    // Once each: a repeated id must not make a filter look wide.
+    [...new Set(books)].map((book) => `book:${book}`),
+  )
+  return stored.reduce((total, book) => total + (book?.chapterCount ?? 0), 0)
+}
+
 export const semanticSearchVerses = async (
   client: ReturnType<typeof createClient>,
   search: string,
@@ -111,13 +123,13 @@ export const semanticSearchVerses = async (
   )
   const capped = capPerChapter(neighbours)
   // A narrow filter has too few chapters to fill the window two verses at a
-  // time (Obadiah would answer two), so it is not capped then. Only when the
-  // query returned every verse of the filter: otherwise a short capped list
-  // means the neighbours cluster, which is what the cap is for.
+  // time (Obadiah would answer two), so it is not capped then. Counted from the
+  // books: a short capped list may only mean that the neighbours cluster.
   const narrow =
-    books &&
-    neighbours.length < KNN_CANDIDATES &&
-    capped.length < KNN_MAX_RESULTS
+    books !== undefined &&
+    capped.length < KNN_MAX_RESULTS &&
+    (await chapterTotal(client, books)) * MAX_VERSES_PER_CHAPTER <
+      KNN_MAX_RESULTS
   const rankedKeys = (narrow ? neighbours : capped).slice(0, KNN_MAX_RESULTS)
   const totalResults = rankedKeys.length
   const totalPages = Math.ceil(totalResults / pageSize)
