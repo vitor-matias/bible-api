@@ -11,8 +11,12 @@ type USFMBook = {
 }
 
 type USFMHeader = {
-  tag: string
+  // Absent on a line that continues the header before it: usfm-js hands it
+  // over as { type: "text", text }.
+  tag?: string
   content?: string
+  type?: string
+  text?: string
 }
 
 type USFMChapter = {
@@ -49,6 +53,10 @@ type USFMVerseObject = {
   nextChar?: string
   // On a heading inside a Greek supplement (see greekAdditions.ts).
   supplement?: boolean
+  // The lines after an \\it span's first, and markers nested in it.
+  children?: USFMVerseObject[]
+  // Set by the import on a divine name that sits inside an \\it span.
+  italic?: boolean
 }
 
 type Book = {
@@ -141,6 +149,9 @@ type Verse = {
   // Set on verse 0 of a chapter that opens with a supplement ("A"): the
   // chapter mark printed there instead of the chapter number.
   chapterLabel?: string
+  // Set on verse 0 of a chapter with a \ca: its number in the other numbering,
+  // as printed beside its own ("113,9-26" for Psalm 115, in the liturgy's).
+  alternateNumber?: string
   // Set on the last verse of such a supplement: the chapter number is printed
   // at the heading it ends with, where the numbered text starts.
   chapterNumberStarts?: boolean
@@ -168,6 +179,8 @@ type _Text = {
   text: string
   normalizedText: string
   allCaps?: boolean
+  // Set only on text marked \it; absent otherwise.
+  italic?: boolean
 }
 
 type _Footnote = {
@@ -187,6 +200,9 @@ type Quote = {
   text: string
   normalizedText: string
   identLevel: number
+  // A poetry line that is one \nd or \it span: the span's marks ride on the quote.
+  allCaps?: boolean
+  italic?: boolean
 }
 
 type References = {

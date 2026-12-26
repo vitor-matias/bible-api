@@ -1,18 +1,21 @@
-import * as path from "node:path"
 import cors from "cors"
 import express from "express"
 import helmet from "helmet"
 import { createClient } from "redis"
 import { clearCache } from "./middleware/checkCache"
 import setEndpoints from "./rest"
+import {
+  readVapidConfig,
+  remindersDbOptions,
+  startReminderScheduler,
+} from "./services/reminders/reminders"
+import { importFiles } from "./services/usfmImportService/importFiles"
 import { planImport } from "./services/usfmImportService/planImport"
-import { readBook } from "./services/usfmImportService/readBook"
 import { retryFailedEmbeddings } from "./services/usfmImportService/retryEmbeddings"
-import { storeBook } from "./services/usfmImportService/storeBook"
 import { EMBEDDING_FAILURES_KEY } from "./services/usfmImportService/storeChapter"
 import { generateQueryEmbedding } from "./services/voyage/embeddings"
 import { createTaskPool } from "./util/concurrency"
-import { verifyEmbeddingIndex } from "./util/embeddingIndex"
+import { verifyIndexOrInvalidate } from "./util/embeddingIndex"
 import { FILE_HASHES_KEY } from "./util/fileHashes"
 import { flushDatabase } from "./util/flushDatabase"
 import {
@@ -20,6 +23,7 @@ import {
   isDataAvailable,
   setImportState,
 } from "./util/importState"
+import { makeClientGetter } from "./util/redisClient"
 import { assertRedisModules } from "./util/requireRedisModules"
 import { parseTrustProxy } from "./util/trustProxy"
 
@@ -30,7 +34,7 @@ require("dotenv").config()
 // Chapters whose embeddings failed do not hold it back; see loadFilesIntoMemory.
 // The suffix is part of the storage format: bump it when the layout changes so
 // existing databases reimport instead of being read with the wrong assumptions.
-const IMPORT_COMPLETE_KEY = "importComplete:v5"
+const IMPORT_COMPLETE_KEY = "importComplete:v7"
 
 // The import embeds each chapter in its own request, in the background, with
 // at most 16 in flight. The API's per-minute request limit is enforced in the
@@ -88,7 +92,24 @@ app.get("/health", (_req, res) => {
   res.status(isDataAvailable() ? 200 : 503).json({ status: getImportState() })
 })
 
-setEndpoints(app)
+// +365 reminders run only with VAPID keys set and a database to keep them in;
+// otherwise their routes answer 503. The routes and the scheduler share one
+// client on that database.
+const startReminders = () => {
+  const vapid = readVapidConfig(process.env)
+  if (!vapid) return undefined
+  let db: ReturnType<typeof remindersDbOptions>
+  try {
+    db = remindersDbOptions(process.env.DB_URL, process.env.REMINDERS_DB_INDEX)
+  } catch (error) {
+    console.error(`Reminders disabled: ${(error as Error).message}`)
+    return undefined
+  }
+  const getClient = makeClientGetter(() => db)
+  startReminderScheduler(getClient)
+  return { vapid, getClient }
+}
+setEndpoints(app, startReminders())
 
 // Listen before the import runs: it can take many minutes, and a closed port
 // makes health checks fail and the container restart from scratch.
@@ -150,25 +171,6 @@ function createImportClient() {
   return client
 }
 
-// A stored vector the index skipped raises no error of its own, so the index is
-// checked against the stored vectors. Retrying chapters cannot repair a skipped
-// vector, so on a shortfall the completion marker is dropped: the next start
-// reimports instead of serving a partial index as complete.
-async function verifyIndexOrInvalidate(
-  client: ReturnType<typeof createClient>,
-): Promise<boolean> {
-  try {
-    await verifyEmbeddingIndex(client)
-    return true
-  } catch (error) {
-    await client.del(IMPORT_COMPLETE_KEY)
-    console.warn(
-      `WARNING: the embedding index is incomplete, so the import is not marked complete and the next start will reimport: ${error}`,
-    )
-    return false
-  }
-}
-
 // Re-embeds the chapters recorded as failed and, once none are left and the
 // index checks out, lifts the degraded state.
 async function reembedFailedChapters(): Promise<void> {
@@ -183,7 +185,7 @@ async function reembedFailedChapters(): Promise<void> {
       return
     }
 
-    if (await verifyIndexOrInvalidate(client)) {
+    if (await verifyIndexOrInvalidate(client, IMPORT_COMPLETE_KEY)) {
       setImportState("ready")
     }
   } finally {
@@ -191,10 +193,11 @@ async function reembedFailedChapters(): Promise<void> {
   }
 }
 
-// Loads the Bible data into Redis. Skips the destructive flush and costly
-// embedding regeneration when data is already stored and the source files hash
-// as they did then, unless started with --reimport. Resolves to the state of
-// the semantic index; re-embedding failed chapters is left to the caller.
+// Loads the Bible data into Redis. Skips the import when data is already stored
+// and the source files hash as they did then, and replaces only the changed
+// books when it can (see importFiles), unless started with --reimport.
+// Resolves to the state of the semantic index; re-embedding failed chapters is
+// left to the caller.
 async function loadFilesIntoMemory(): Promise<ImportOutcome> {
   const start = Date.now()
   const filePath = process.env.PATH_TO_TEXTS as string
@@ -218,23 +221,19 @@ async function loadFilesIntoMemory(): Promise<ImportOutcome> {
     // served: the last start may have been stopped after writing the
     // completion marker but before its own index check finished.
     if (!plan) return "indexUnverified"
-    const { files, fileHashes } = plan
-
-    // flushDatabase also clears any stale completion marker and the record of
-    // chapters whose embeddings failed.
-    await flushDatabase()
 
     // Books are stored one at a time, in order (their position numbers the
     // verses), while chapter embedding calls run behind them in the pool.
     const embeddings = createTaskPool(EMBEDDING_CONCURRENCY)
     try {
-      // Sequential on purpose: each book's position in the "books" list
-      // numbers its verses, so books must be stored in file order.
-      for (const file of files) {
-        console.log(file)
-        const bibleData = await readBook(path.join(filePath, file)) // NOSONAR
-        await storeBook(client, bibleData, file, embeddings) // NOSONAR
-      }
+      await importFiles(client, {
+        dir: filePath,
+        files: plan.files,
+        changed: plan.changed,
+        completeKey: IMPORT_COMPLETE_KEY,
+        flush: flushDatabase,
+        embeddings,
+      })
     } catch (error) {
       // Let in-flight embedding calls settle before the client is closed
       // under them; the storage error is the one worth reporting.
@@ -250,15 +249,23 @@ async function loadFilesIntoMemory(): Promise<ImportOutcome> {
     // are re-embedded (now, in the background, and on later starts) instead of
     // flushing and reimporting everything. The hashes go in first: a crash
     // between the two writes leaves no marker, so the next start reimports.
-    await client.hSet(FILE_HASHES_KEY, fileHashes)
+    await client.hSet(FILE_HASHES_KEY, plan.fileHashes)
     await client.set(IMPORT_COMPLETE_KEY, "1")
+    // Again now it's done: another process on this Redis may have cached
+    // responses (the catalog, its hash) read from the partial data meanwhile.
+    // Best-effort: the data is complete, so a failure must not fail the import.
+    await clearCache(client).catch((error) =>
+      console.warn(
+        `Failed to clear cached responses after the import: ${error}`,
+      ),
+    )
 
     console.log(`load complete. took ${(Date.now() - start) / 1000}s`)
 
     if ((await client.sCard(EMBEDDING_FAILURES_KEY)) > 0) {
       return "indexUnverified"
     }
-    return (await verifyIndexOrInvalidate(client))
+    return (await verifyIndexOrInvalidate(client, IMPORT_COMPLETE_KEY))
       ? "complete"
       : "indexIncomplete"
   } finally {

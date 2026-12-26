@@ -95,10 +95,11 @@ export const semanticSearchVerses = async (
   search: string,
   page: number,
   pageSize: number,
+  books?: string[],
 ): Promise<VersePage | null> => {
   const offset = (page - 1) * pageSize
 
-  // Defensive: the controller rejects out-of-window pages with a 400 so this
+  // Defensive: validateSearchParams rejects out-of-window pages, so this
   // ambiguous zeroed page is unreachable over HTTP, but a direct caller should
   // still not pay for an embedding it cannot use.
   if (offset >= KNN_MAX_RESULTS) {
@@ -116,9 +117,12 @@ export const semanticSearchVerses = async (
   // Always ask for the full window: a KNN query returns at most K documents, so
   // sizing K to the requested page would make `total` (and therefore
   // `totalPages`) shrink to that page and hide the rest of the results.
+  // The book ids are validated by validateSearchParams.
+  const filter = books ? `(@key:{${books.join("|")}})` : "*"
+
   const results = (await client.ft.search(
     EMBEDDING_INDEX,
-    `*=>[KNN ${KNN_CANDIDATES} @embedding $vec AS score]`,
+    `${filter}=>[KNN ${KNN_CANDIDATES} @embedding $vec AS score]`,
     {
       PARAMS: {
         vec: embeddingBuffer,
@@ -161,12 +165,20 @@ export const semanticSearchVerses = async (
 
   // The cap is applied to the whole ranked window before paging, so pages
   // never overlap and `total` counts what can actually be paged through.
-  const rankedKeys = capPerChapter(
-    // embedding:<b>:<c>:<v> -> verse:<b>:<c>:<v>, so no hash field is loaded.
-    results.documents.map(
-      (doc) => `verse:${doc.id.slice(EMBEDDING_KEY_PREFIX.length)}`,
-    ),
-  ).slice(0, KNN_MAX_RESULTS)
+  // embedding:<b>:<c>:<v> -> verse:<b>:<c>:<v>, so no hash field is loaded.
+  const neighbours = results.documents.map(
+    (doc) => `verse:${doc.id.slice(EMBEDDING_KEY_PREFIX.length)}`,
+  )
+  const capped = capPerChapter(neighbours)
+  // A narrow filter has too few chapters to fill the window two verses at a
+  // time (Obadiah would answer two), so it is not capped then. Only when the
+  // query returned every verse of the filter: otherwise a short capped list
+  // means the neighbours cluster, which is what the cap is for.
+  const narrow =
+    books &&
+    neighbours.length < KNN_CANDIDATES &&
+    capped.length < KNN_MAX_RESULTS
+  const rankedKeys = (narrow ? neighbours : capped).slice(0, KNN_MAX_RESULTS)
   const totalResults = rankedKeys.length
   const totalPages = Math.ceil(totalResults / pageSize)
 

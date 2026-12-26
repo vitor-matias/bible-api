@@ -1,11 +1,19 @@
+import * as path from "node:path"
 import { checkSourceFiles, FILE_HASHES_KEY } from "../../util/fileHashes"
+import { getBookId } from "../book/getBookId"
+import { readBook } from "./readBook"
 
 type PlanClient = {
   exists(key: string): Promise<number>
   hGetAll(key: string): Promise<Record<string, string>>
 }
 
-export type ImportPlan = { files: string[]; fileHashes: Record<string, string> }
+export type ImportPlan = {
+  files: string[]
+  fileHashes: Record<string, string>
+  // Absent when everything must be imported.
+  changed?: string[]
+}
 
 // Decides, before anything is touched, whether a start imports. Resolves to
 // the files to import, or to undefined when the stored data is kept and
@@ -49,6 +57,17 @@ export const planImport = async (
   }
   if (source.message) console.info(source.message)
 
+  // Every file, changed or not: the import reads them all, and one it cannot
+  // read must stop it here, not once the stored data is being deleted.
+  for (const file of source.files) {
+    try {
+      const book = await readBook(path.join(options.filePath as string, file)) // NOSONAR
+      getBookId(book)
+    } catch (error) {
+      return keep(`cannot read ${file}`, error)
+    }
+  }
+
   try {
     await options.pingEmbeddings()
   } catch (error) {
@@ -58,5 +77,6 @@ export const planImport = async (
     )
   }
 
-  return { files: source.files, fileHashes: source.fileHashes }
+  const { files, fileHashes, changed } = source
+  return { files, fileHashes, changed }
 }

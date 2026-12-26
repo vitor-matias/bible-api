@@ -5,11 +5,14 @@ export const fakeRequest = ({
   params = {},
   query = {},
   originalUrl = "/",
+  route = "/",
 }: {
   params?: Record<string, string>
   query?: Record<string, unknown>
   originalUrl?: string
-} = {}) => ({ params, query, originalUrl }) as unknown as Request
+  route?: string
+} = {}) =>
+  ({ params, query, originalUrl, route: { path: route } }) as unknown as Request
 
 // Records what a handler sends instead of writing to a socket. `body` is what
 // reached json() or send(), `type` the content type set through type().

@@ -2,6 +2,7 @@ import type { createClient } from "redis"
 import type { TaskPool } from "../../util/concurrency"
 import { EMBEDDING_KEY_PREFIX } from "../../util/embeddingIndex"
 import { toFloat32Buffer } from "../../util/vectorBuffer"
+import { chapterTitleKey } from "../chapter/getBookChapterTitle"
 import { chapterVerseMaxKey } from "../chapter/verseCountKey"
 import { verseKey } from "../verse/getVerse"
 import { generateChapterEmbeddings } from "../voyage/embeddings"
@@ -34,6 +35,22 @@ export const collectForEmbedding = (
   }
 }
 
+// An empty \va names no verse: its text stays where it is.
+const startsVerse = (o: USFMVerseObject) =>
+  o.tag === "va" && Boolean(o.content?.trim())
+
+// Whitespace, or the zero-width space an empty \q1 is given.
+const isBlank = (o: USFMVerseObject) =>
+  (o.type === "text" || o.type === "quote" || o.type === "paragraph") &&
+  !(o.text ?? o.nextChar ?? "").replace(/\u200B/g, "").trim()
+
+// What \ca says, without the parentheses and spacing it is typed with:
+// "(113, 1-8)" is "113,1-8".
+const alternateNumber = (front: USFMVerse): string =>
+  front.verseObjects
+    .find((o) => o.tag === "ca")
+    ?.content?.replace(/[()\s]/g, "") ?? ""
+
 const compareVerseLabels = (
   a: [string, USFMVerse],
   b: [string, USFMVerse],
@@ -59,6 +76,9 @@ export const storeChapter = async (
   chapter: USFMChapter,
   embeddings: TaskPool,
 ): Promise<void> => {
+  // Its first heading names it, and a stored name would win: a reimport kept
+  // Ez 30's «Julgamento do » (review).
+  await client.del(chapterTitleKey(bookCode, chapterNumber))
   let verseNumber = 1
   const versesData: VerseForEmbedding[] = []
   // Every verse as stored, verse 0 included, in order: the chapter's section
@@ -73,6 +93,10 @@ export const storeChapter = async (
   // Tracks an empty quote (like \q1) that appears at the end of a verse, so it can
   // be applied to the beginning of the next verse.
   let pendingQuote: USFMVerseObject | null = null
+
+  const { front } = chapter
+  const alternate = front && alternateNumber(front)
+  if (alternate) front.extra = { ...front.extra, alternateNumber: alternate }
 
   const verseEntries = Object.entries(chapter).sort(compareVerseLabels)
 
@@ -109,14 +133,29 @@ export const storeChapter = async (
       }
     }
 
-    if (verse.verseObjects.some((verseObject) => verseObject.tag === "ms")) {
+    // \va gives an alternative verse number (Zc 4 reordered, Sir 51's lettered
+    // litany): each one starts a verse of its own, labelled with it.
+    if (verse.verseObjects.some((o) => o.tag === "ms" || startsVerse(o))) {
       let objectsForVerse: USFMVerseObject[] = []
       verseNumber = key === "front" ? 0 : verseNumber
-      let labelForVerse = verseLabel.includes("-") ? "" : verseNumber.toString()
+      // A range ("8-9") is spelled out by its \va pieces.
+      let labelForVerse = key === "front" ? "0" : verseLabel
+      if (verseLabel.includes("-")) labelForVerse = ""
+      // Only the first piece is the verse the parser gave us.
+      let extraForVerse = verse.extra
 
       for (const verseObject of Object.values(verse.verseObjects)) {
-        if (verseObject.tag === "va") {
-          if (labelForVerse !== "") {
+        if (startsVerse(verseObject)) {
+          // An empty \q1 just before the \va indents the verse it starts.
+          const last = objectsForVerse.at(-1)
+          const carriedQuote =
+            last?.type === "quote" && isBlank(last)
+              ? objectsForVerse.pop()
+              : undefined
+          // Nothing but blanks before the first \va (\v 5 \va 6\va*): that
+          // \va is the verse, so its label replaces the \v one.
+          const hasText = key === "front" || !objectsForVerse.every(isBlank)
+          if (labelForVerse !== "" && hasText) {
             const verseData = /* NOSONAR */ await storeInOrder(client, {
               bookId: bookCode,
               bookNumber,
@@ -124,13 +163,17 @@ export const storeChapter = async (
               verseNumber,
               verseLabel: labelForVerse,
               verseObjects: objectsForVerse,
+              extra: extraForVerse,
             })
             collectForEmbedding(versesData, verseData, verseNumber)
+            extraForVerse = undefined
             objectsForVerse = []
-
             verseNumber++
           }
-          labelForVerse = verseObject?.content as string
+          if (carriedQuote) {
+            objectsForVerse.push({ ...carriedQuote, text: "\u200B" })
+          }
+          labelForVerse = (verseObject.content ?? "").trim()
         } else {
           objectsForVerse.push(verseObject)
         }
@@ -144,6 +187,7 @@ export const storeChapter = async (
           verseNumber,
           verseLabel: labelForVerse,
           verseObjects: objectsForVerse,
+          extra: extraForVerse,
         })
         collectForEmbedding(versesData, verseData, verseNumber)
         verseNumber++

@@ -1,12 +1,20 @@
 import type { Request, Response } from "express"
+import type { createClient } from "redis"
 import { searchVerses } from "../services/search/searchVerses"
-import {
-  KNN_MAX_RESULTS,
-  semanticSearchVerses,
-} from "../services/search/semanticSearch"
+import { semanticSearchVerses } from "../services/search/semanticSearch"
 import { getEmbeddingIndexInfo } from "../util/embeddingIndex"
 import { isSemanticSearchAvailable } from "../util/importState"
 import { normalizeText } from "../util/normalizeText"
+
+// A book that isn't stored would match no vector, and read as an empty index.
+// An empty list is left to that check: nothing is loaded.
+const namesUnknownBook = async (
+  client: ReturnType<typeof createClient>,
+  books: string[],
+): Promise<boolean> => {
+  const stored = await client.lRange("books", 0, -1)
+  return stored.length > 0 && books.some((book) => !stored.includes(book))
+}
 
 export const searchVersesController = async (req: Request, res: Response) => {
   const { client } = res.locals
@@ -32,15 +40,12 @@ export const searchVersesController = async (req: Request, res: Response) => {
       })
     }
 
-    // Past the KNN window the service can only answer with zeroed totals,
-    // which reads as "no matches" rather than "beyond the search window".
-    if ((pageNumber - 1) * limitNumber >= KNN_MAX_RESULTS) {
-      return res.status(400).json({
-        error: `Semantic search returns at most ${KNN_MAX_RESULTS} results; the requested page is beyond that window`,
-      })
-    }
-
     try {
+      const books = (req.query.books as string | undefined)?.split(",")
+      if (books && (await namesUnknownBook(client, books))) {
+        return res.status(400).json({ error: "Unknown book id" })
+      }
+
       // After a Redis restart RediSearch rebuilds the vector index in the
       // background, and KNN answers from whatever it has indexed so far —
       // often nothing — without any error. Checked before the Voyage call.
@@ -56,6 +61,7 @@ export const searchVersesController = async (req: Request, res: Response) => {
         searchText,
         pageNumber,
         limitNumber,
+        books,
       )
       // null: the KNN found no neighbours at all, so the index is not usable
       // right now. Answering 200 [] would be cached as "no matches" (here and

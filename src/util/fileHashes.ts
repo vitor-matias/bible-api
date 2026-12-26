@@ -45,6 +45,8 @@ export type SourceCheck =
       action: "import"
       files: string[]
       fileHashes: Record<string, string>
+      // Set when stored data is only out of date in these files.
+      changed?: string[]
       message?: string
     }
 
@@ -82,9 +84,11 @@ export const checkSourceFiles = (
   const changed = changedFiles(stored, fileHashes)
   if (changed.length === 0) return { action: "skip" }
 
-  const message =
-    Object.keys(stored).length === 0
-      ? "No source file hashes stored yet; reimporting once to record them."
-      : `Source files changed since the last import (${changed.join(", ")}); reimporting.`
-  return { action: "import", files, fileHashes, message }
+  if (Object.keys(stored).length === 0) {
+    const message =
+      "No source file hashes stored yet; reimporting once to record them."
+    return { action: "import", files, fileHashes, message }
+  }
+  const message = `Source files changed since the last import (${changed.join(", ")}); reimporting.`
+  return { action: "import", files, fileHashes, changed, message }
 }

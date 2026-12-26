@@ -108,4 +108,38 @@ describe("validateSearchParams", () => {
       assert.deepEqual(sent.body, { error })
     }
   })
+
+  // Checked here, ahead of the limiter: a request sure to be refused must not
+  // spend the strict semantic budget.
+  it("rejects semantic pages past the KNN window, and only semantic ones", () => {
+    const at = (page: string, semantic?: string) =>
+      run(validateSearchParams, { text: "amor", limit: "10", page, semantic })
+
+    assert.equal(at("10", "true").passed, true)
+    const beyond = at("11", "true")
+    assert.equal(beyond.passed, false)
+    assert.equal(beyond.sent.status, 400)
+    assert.equal(at("11").passed, true)
+    assert.equal(at("11", "false").passed, true)
+  })
+})
+
+describe("validateSearchParams books", () => {
+  const books = (value: unknown, semantic = "true") =>
+    run(validateSearchParams, { text: "amor", books: value, semantic }).passed
+
+  it("passes a list of book ids", () => {
+    assert.equal(books("gen"), true)
+    assert.equal(books("gen,1sa,2co"), true)
+  })
+
+  it("refuses anything that is not a list of ids", () => {
+    for (const value of ["", "gen,", "1", "119", "gen}|@key:{exo", ["gen"]]) {
+      assert.equal(books(value), false, String(value))
+    }
+  })
+
+  it("refuses a filter on a search that is not semantic", () => {
+    assert.equal(books("gen", "false"), false)
+  })
 })

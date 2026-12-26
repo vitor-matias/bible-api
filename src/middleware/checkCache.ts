@@ -19,8 +19,14 @@ export const checkCache = async (
 ) => {
   const { client } = res.locals
   // Namespacing cache keys keeps them separate from primary data (verses,
-  // books) so cache eviction can never drop the source of truth.
-  const cacheKey = `${CACHE_PREFIX}${req.originalUrl}`
+  // books) so cache eviction can never drop the source of truth. The key is
+  // what the handler reads (its route, decoded params and the validated
+  // query, sorted), not the raw URL: that spells one request many ways
+  // (`?&&`, `%77ithVerses`, `/v1/%67en/1`), and each would be cached apart.
+  const query = Object.entries(req.query).sort(
+    ([a], [b]) => Number(a > b) - Number(a < b),
+  )
+  const cacheKey = `${CACHE_PREFIX}${req.route?.path}|${JSON.stringify(req.params)}|${JSON.stringify(query)}`
 
   try {
     const cached = await client.get(cacheKey)

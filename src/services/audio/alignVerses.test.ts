@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { alignVerses, type TimedWord } from "./alignVerses"
+import { alignVerses, fillDropped, type TimedWord } from "./alignVerses"
 
 /** Words said one every half second from `from`, as a transcript gives them. */
 const said = (text: string, from: number): TimedWord[] =>
@@ -15,7 +15,39 @@ const verses = [
   { number: 3, text: "Deus disse: «Faça-se a luz.» E a luz foi feita." },
 ]
 
+describe("fillDropped", () => {
+  const segments = [
+    { start: 10, end: 12, text: "a terra era" },
+    { start: 20, end: 24, text: "Deus disse" },
+  ]
+
+  it("fills a segment the words dropped, and leaves the rest", () => {
+    const words = said("a terra era", 10)
+    assert.deepEqual(
+      fillDropped(words, segments).map((w) => [w.text.trim(), w.start]),
+      [
+        ["a", 10],
+        ["terra", 10.5],
+        ["era", 11],
+        ["Deus", 20],
+        ["disse", 20 + (4 * 5) / 11],
+      ],
+    )
+  })
+})
+
 describe("alignVerses", () => {
+  // «Contudo,» timed 3.7 s before the «no» after it (2 Reis 12:7).
+  it("times a verse from its second word when its first is stray", () => {
+    const words = [
+      ...said("No", 56),
+      ...said("princípio quando Deus criou os céus e a terra", 61),
+      ...said("a terra era informe e vazia", 68),
+      ...said("Deus disse Faça-se a luz E a luz foi feita", 74),
+    ]
+    assert.deepEqual(alignVerses(words, verses, 56, 80)?.times[0], [1, 60.67])
+  })
+
   it("starts each verse where its first words are said", () => {
     const words = [
       ...said("Génesis 1", 56),
