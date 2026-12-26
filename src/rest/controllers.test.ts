@@ -217,6 +217,18 @@ describe("searchVersesController", () => {
     value: { number },
   })
 
+  it("refuses a book that is not stored", async () => {
+    const { client } = createFakeRedis()
+    await client.rPush("books", "gen")
+    setImportState("ready")
+
+    const sent = await call(searchVersesController, client, {
+      query: { text: "amor", semantic: "true", books: "gen,xyz" },
+    })
+
+    assert.equal(sent.status, 400)
+  })
+
   it("runs an escaped phrase search on the normalized text", async () => {
     const queries: string[] = []
     const { client } = createFakeRedis((_index, query) => {

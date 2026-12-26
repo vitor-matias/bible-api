@@ -52,6 +52,33 @@ describe("verifyEmbeddingIndex", () => {
   })
 })
 
+describe("the book filter's field", () => {
+  const info = () => ({ indexing: 0, num_docs: 0, hash_indexing_failures: 0 })
+  const altering = (error: Error) => {
+    const fake = createFakeRedis(undefined, info)
+    fake.client.ft.alter = async () => {
+      throw error
+    }
+    return fake.client
+  }
+
+  it("accepts an index that already has it", async () => {
+    await assert.doesNotReject(
+      verifyEmbeddingIndex(
+        altering(new Error("Duplicate field in schema - key")),
+      ),
+    )
+  })
+
+  it("leaves search working on any other error adding it", async (t) => {
+    const warn = t.mock.method(console, "warn", () => {})
+
+    await verifyEmbeddingIndex(altering(new Error("unknown command")))
+
+    assert.match(String(warn.mock.calls[0].arguments[0]), /unknown command/)
+  })
+})
+
 describe("verifyIndexOrInvalidate", () => {
   const MARKER = "importComplete:test"
   const check = async (info: () => unknown) => {

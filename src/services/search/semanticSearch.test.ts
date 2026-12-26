@@ -145,6 +145,33 @@ describe("semanticSearchVerses", () => {
     assert.ok(calls[0].options.TIMEOUT > 500)
   })
 
+  it("restricts the neighbours to the given books", async () => {
+    const { client, calls } = await searchOver(ranked)
+
+    await semanticSearchVerses(client, "amar o próximo", 1, 2, ["rom", "1co"])
+
+    assert.match(calls[0].query, /^\(@key:\{rom\|1co\}\)=>\[KNN /)
+  })
+
+  it("does not cap a filter with too few chapters to fill the window", async () => {
+    const { client } = await searchOver(ranked)
+
+    const page = await semanticSearchVerses(client, "amor", 1, 50, ["rom"])
+
+    assert.equal(page.total, ranked.length)
+  })
+
+  it("keeps the cap when a wide filter's neighbours cluster", async () => {
+    // As many as asked for, so the filter holds more than came back.
+    const { client } = await searchOver(
+      Array.from({ length: 1000 }, (_, i) => key("psa", 119, i + 1)),
+    )
+
+    const page = await semanticSearchVerses(client, "lei", 1, 50, ["psa"])
+
+    assert.equal(page.total, MAX_VERSES_PER_CHAPTER)
+  })
+
   it("derives the verse key from the embedding id", async () => {
     const fake = createFakeRedis(() => ({
       total: 1,

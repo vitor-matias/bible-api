@@ -46,6 +46,7 @@ export const semanticSearchVerses = async (
   search: string,
   page: number,
   pageSize: number,
+  books?: string[],
 ): Promise<VersePage> => {
   const offset = (page - 1) * pageSize
 
@@ -67,9 +68,12 @@ export const semanticSearchVerses = async (
   // Always ask for the full window: a KNN query returns at most K documents, so
   // sizing K to the requested page would make `total` (and therefore
   // `totalPages`) shrink to that page and hide the rest of the results.
+  // The book ids are validated by validateSearchParams.
+  const filter = books ? `(@key:{${books.join("|")}})` : "*"
+
   const results = (await client.ft.searchNoContent(
     EMBEDDING_INDEX,
-    `*=>[KNN ${KNN_CANDIDATES} @embedding $vec AS score]`,
+    `${filter}=>[KNN ${KNN_CANDIDATES} @embedding $vec AS score]`,
     {
       PARAMS: {
         vec: embeddingBuffer,
@@ -101,12 +105,20 @@ export const semanticSearchVerses = async (
 
   // The cap is applied to the whole ranked window before paging, so pages
   // never overlap and `total` counts what can actually be paged through.
-  const rankedKeys = capPerChapter(
-    // Ids only (no field loads): embedding:<b>:<c>:<v> -> verse:<b>:<c>:<v>.
-    results.documents.map(
-      (id) => `verse:${id.slice(EMBEDDING_KEY_PREFIX.length)}`,
-    ),
-  ).slice(0, KNN_MAX_RESULTS)
+  // Ids only (no field loads): embedding:<b>:<c>:<v> -> verse:<b>:<c>:<v>.
+  const neighbours = results.documents.map(
+    (id) => `verse:${id.slice(EMBEDDING_KEY_PREFIX.length)}`,
+  )
+  const capped = capPerChapter(neighbours)
+  // A narrow filter has too few chapters to fill the window two verses at a
+  // time (Obadiah would answer two), so it is not capped then. Only when the
+  // query returned every verse of the filter: otherwise a short capped list
+  // means the neighbours cluster, which is what the cap is for.
+  const narrow =
+    books &&
+    neighbours.length < KNN_CANDIDATES &&
+    capped.length < KNN_MAX_RESULTS
+  const rankedKeys = (narrow ? neighbours : capped).slice(0, KNN_MAX_RESULTS)
   const totalResults = rankedKeys.length
   const totalPages = Math.ceil(totalResults / pageSize)
 

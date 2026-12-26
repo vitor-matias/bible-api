@@ -81,7 +81,7 @@ export default function setEndpoints(
   // text/page/limit are validated in detail by validateSearchParams; this only
   // bounds the key space (no unknown params, semantic limited to true/false).
   const validateSearchQueryParams = validateQueryParams(
-    ["text", "page", "limit", "semantic"],
+    ["text", "page", "limit", "semantic", "books"],
     ["semantic"],
   )
 
