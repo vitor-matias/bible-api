@@ -123,3 +123,23 @@ describe("validateSearchParams", () => {
     assert.equal(at("11", "false").passed, true)
   })
 })
+
+describe("validateSearchParams books", () => {
+  const books = (value: unknown, semantic = "true") =>
+    run(validateSearchParams, { text: "amor", books: value, semantic }).passed
+
+  it("passes a list of book ids", () => {
+    assert.equal(books("gen"), true)
+    assert.equal(books("gen,1sa,2co"), true)
+  })
+
+  it("refuses anything that is not a list of ids", () => {
+    for (const value of ["", "gen,", "1", "119", "gen}|@key:{exo", ["gen"]]) {
+      assert.equal(books(value), false, String(value))
+    }
+  })
+
+  it("refuses a filter on a search that is not semantic", () => {
+    assert.equal(books("gen", "false"), false)
+  })
+})

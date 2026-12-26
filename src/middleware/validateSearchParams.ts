@@ -8,10 +8,23 @@ const DEFAULT_PAGE = 1
 const DEFAULT_LIMIT = 10
 const MAX_LIMIT = 100
 const MAX_TEXT_LENGTH = 200
+// At most the canon's 73 books, three characters each, at least one a letter.
+const BOOK_ID = "(?=[0-9]*[a-z])[a-z0-9]{3}"
+const BOOK_LIST = new RegExp(`^${BOOK_ID}(,${BOOK_ID}){0,72}$`)
 
 // RediSearch rejects any query whose LIMIT offset + num exceeds
 // MAXSEARCHRESULTS (10000 by default), and that error surfaces as a 500.
 const MAX_SEARCH_RESULTS = 10000
+
+// Ids go into the RediSearch query as written, so only ids get through. Only
+// the semantic index can be filtered.
+const checkBooks = (books: unknown, semantic: unknown): string | undefined => {
+  if (books === undefined) return
+  if (typeof books !== "string" || !BOOK_LIST.test(books)) {
+    return "Books parameter must be a comma-separated list of book ids"
+  }
+  if (semantic !== "true") return "Books parameter requires semantic=true"
+}
 
 // Middleware to validate search query parameters
 export const validateSearchParams = (
@@ -19,7 +32,7 @@ export const validateSearchParams = (
   res: express.Response,
   next: express.NextFunction,
 ) => {
-  const { text, page, limit } = req.query
+  const { text, page, limit, books } = req.query
 
   // Validate text parameter
   if (!text || typeof text !== "string") {
@@ -36,6 +49,11 @@ export const validateSearchParams = (
     return res.status(400).json({
       error: `Search text is too long (maximum ${MAX_TEXT_LENGTH} characters)`,
     })
+  }
+
+  const booksError = checkBooks(books, req.query.semantic)
+  if (booksError) {
+    return res.status(400).json({ error: booksError })
   }
 
   // In Express 5 req.query is a getter that re-parses on every access, so

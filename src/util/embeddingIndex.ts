@@ -22,10 +22,14 @@ export const getEmbeddingIndexInfo = async (
 ): Promise<EmbeddingIndexInfo> =>
   (await client.ft.info(EMBEDDING_INDEX)) as unknown as EmbeddingIndexInfo
 
+// The verse key "verse:<book>:<chapter>:<verse>" split at its colons, so a
+// search can be restricted to books with @key:{gen|exo}. Chapter and verse tags
+// are digits only, which no book id is.
+const KEY_FIELD = { type: "TAG", SEPARATOR: ":" } as const
+
 // Hashes, not JSON: a vector is stored as its raw float32 bytes (see
 // storeChapter). The "key" field is no longer read by queries (the
-// verse key comes from the document id); it is still written so a rollback
-// works, and stays out of the schema.
+// verse key comes from the document id); it is indexed to filter by book.
 export const createEmbeddingIndex = (client: Client) =>
   client.ft.create(
     EMBEDDING_INDEX,
@@ -37,9 +41,23 @@ export const createEmbeddingIndex = (client: Client) =>
         DIM: EMBEDDING_DIMENSIONS,
         DISTANCE_METRIC: "COSINE",
       },
+      key: KEY_FIELD,
     },
     { ON: "HASH", PREFIX: EMBEDDING_KEY_PREFIX },
   )
+
+// Adds the book filter's field to an index built without it; RediSearch then
+// rescans the stored hashes, so nothing is embedded again. A failure costs only
+// the filter: the rest of semantic search must not go down with it.
+const ensureKeyField = async (client: Client): Promise<void> => {
+  try {
+    await client.ft.alter(EMBEDDING_INDEX, { key: KEY_FIELD })
+  } catch (error) {
+    if (!/duplicate field/i.test(String(error))) {
+      console.warn(`WARNING: searches cannot be filtered by book: ${error}`)
+    }
+  }
+}
 
 /** The built index lacks stored vectors, as opposed to a check that failed. */
 export class EmbeddingShortfallError extends Error {}
@@ -56,6 +74,9 @@ export const verifyEmbeddingIndex = async (client: Client): Promise<void> => {
   })) {
     for (const key of keys) stored.add(key)
   }
+
+  // Before the wait below: the alter starts a rescan.
+  await ensureKeyField(client)
 
   const deadline = Date.now() + INDEX_BUILD_TIMEOUT_MS
   let info = await getEmbeddingIndexInfo(client)

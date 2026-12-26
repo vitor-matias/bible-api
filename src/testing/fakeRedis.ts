@@ -138,6 +138,7 @@ export const createFakeRedis = (
       searchNoContent: async (...args: Parameters<typeof search>) =>
         search(...args),
       info: async (index: string) => info(index),
+      alter: async () => "OK",
     },
   }
 
