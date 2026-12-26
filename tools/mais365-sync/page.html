@@ -1,0 +1,21 @@
+<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>+365: versos por confirmar</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.45 system-ui;max-width:40rem;margin:0 auto;padding:1rem}article{border:1px solid #8886;border-radius:10px;padding:.8rem;margin:.8rem 0}h2{font-size:1rem;margin:0}small,.prev{opacity:.65}button{font:inherit;padding:.55rem .8rem;margin:.2rem .2rem 0 0;border-radius:8px;border:1px solid #8888;background:transparent;color:inherit;min-height:44px}button[aria-pressed=true]{background:#2a6;color:#fff;border-color:#2a6}header{position:sticky;top:0;background:Canvas;padding:.5rem 0;border-bottom:1px solid #8886}textarea{width:100%;height:8rem}audio{width:100%}button.on{outline:3px solid #27c}article{content-visibility:auto;contain-intrinsic-size:auto 16rem}header{z-index:1}</style>
+<h1>Versos por confirmar: __PART__</h1>
+<p>Cada verso tem dois tempos, A e B. Ouça os dois (cada um começa no seu tempo): o certo é aquele em que o som começa com as primeiras palavras do verso. Depois escolha. As escolhas ficam guardadas neste navegador.</p>
+<header><span id="n"></span> <button id="copy">Copiar resultados</button><div id="now">Toque num ▶</div><audio id="player" controls></audio></header><main></main><textarea id="out" readonly hidden></textarea>
+<script>const items=__ITEMS__;let saved={};try{saved=JSON.parse(localStorage.mais365check||"{}")}catch{}
+const main=document.querySelector("main"),n=document.querySelector("#n"),player=document.querySelector("#player"),now=document.querySelector("#now");let url,on;
+const play=(i,key,label,button)=>{const bytes=Uint8Array.from(atob(i[key]),c=>c.charCodeAt(0));if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(new Blob([bytes],{type:"audio/mpeg"}));player.src=url;player.play().catch(e=>now.textContent="Não tocou: "+e.message);on?.classList.remove("on");on=button;button.classList.add("on");now.textContent="Dia "+i.day+" · "+i.ref+" · "+label.slice(2)};
+const id=i=>i.day+" "+i.key+":"+i.v;
+const count=()=>n.textContent=Object.keys(saved).filter(k=>saved[k]).length+" de "+items.length+" decididos";
+for(const i of items){const el=document.createElement("article");const h=document.createElement("h2");h.textContent="Dia "+i.day+" · "+i.ref;const s=document.createElement("small");s.textContent=" (diferença "+i.diff+" s)";h.append(s);
+const p=document.createElement("div");p.className="prev";p.textContent=i.prev?"… "+i.prev:"(início)";const t=document.createElement("p");t.textContent=i.text;el.append(h,p,t);
+const r1=document.createElement("div");
+const b=(label,f)=>{const x=document.createElement("button");x.textContent=label;x.onclick=f;return x};
+for(const [label,key] of [["▶ A","a"],["▶ B","b"],["▶ contexto","c"]])r1.append(b(label,e=>play(i,key,label,e.currentTarget)));
+const r2=document.createElement("div");const opts=[["A","A está certo"],["B","B está certo"],["none","Nenhum"]];
+const btns=opts.map(([k,l])=>b(l,()=>{saved[id(i)]=saved[id(i)]===k?undefined:k;try{localStorage.mais365check=JSON.stringify(saved)}catch{}mark();count()}));
+const mark=()=>btns.forEach((x,j)=>x.setAttribute("aria-pressed",saved[id(i)]===opts[j][0]));mark();r2.append(...btns);el.append(r1,r2);main.append(el)}
+count();
+document.querySelector("#copy").onclick=()=>{const lines=items.filter(i=>saved[id(i)]).map(i=>{const k=saved[id(i)];return id(i)+" "+(k==="none"?"neither (data "+(i.A[0]==="data"?i.A[1]:i.B[1])+")":i[k][0]+" "+i[k][1])});const o=document.querySelector("#out");o.value=lines.join("\n");o.hidden=false;o.select();navigator.clipboard?.writeText(o.value).catch(()=>{});o.scrollIntoView()};
+</script>
