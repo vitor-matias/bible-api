@@ -9,8 +9,13 @@ import {
   startVoyageStub,
 } from "../../testing/voyageStub"
 import type { TaskPool } from "../../util/concurrency"
+import { IMPORT_LOCK_KEY } from "../../util/importLock"
 import { verseKey } from "../verse/getVerse"
-import { retryFailedEmbeddings } from "./retryEmbeddings"
+import {
+  completeIndex,
+  retryFailedEmbeddings,
+  retryUntilVerified,
+} from "./retryEmbeddings"
 import { storeBook } from "./storeBook"
 import { EMBEDDING_FAILURES_KEY } from "./storeChapter"
 import {
@@ -192,6 +197,24 @@ describe("parseFootnote / storeVerse", () => {
     )
   })
 
+  it("replaces a verse stored before instead of adding to it", async () => {
+    const fake = createFakeRedis()
+    const store = () =>
+      storeVerse(fake.client, {
+        bookId: "gen",
+        bookNumber: 1,
+        chapterNumber: 1,
+        verseNumber: 1,
+        verseLabel: "1",
+        verseObjects: [{ type: "text", text: "Texto" }],
+      })
+
+    const first = await store()
+
+    assert.deepEqual(await store(), first)
+    assert.deepEqual(fake.json.get(verseKey("gen", 1, 1)), first)
+  })
+
   it("stores each kind of verse object", async () => {
     const fake = createFakeRedis()
 
@@ -295,5 +318,75 @@ describe("retryFailedEmbeddings", () => {
 
     assert.equal(await retryFailedEmbeddings(fake.client), 5)
     assert.equal(stub.requests.length - before, 3)
+  })
+})
+
+describe("completeIndex", () => {
+  const MARKER = "importComplete:test"
+
+  // A check started while another process imports: that process has stored a
+  // vector the index doesn't hold yet, and ends its import with `finish`.
+  const duringImport = async (
+    finish: (fake: ReturnType<typeof createFakeRedis>) => void,
+  ) => {
+    let indexed = 0
+    const fake = createFakeRedis(undefined, () => ({
+      indexing: 0,
+      num_docs: indexed,
+      hash_indexing_failures: 0,
+    }))
+    fake.strings.set(IMPORT_LOCK_KEY, "another process")
+    fake.hashes.set("embedding:gen:1:1", { key: "verse:gen:1:1" })
+
+    const outcome = completeIndex(fake.client, MARKER)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    indexed = 1
+    fake.strings.set(MARKER, "1")
+    finish(fake)
+    fake.strings.delete(IMPORT_LOCK_KEY)
+    return { outcome: await outcome, marked: fake.strings.has(MARKER) }
+  }
+
+  it("leaves an import in progress to finish before it checks the index", async (t) => {
+    t.mock.method(console, "info", () => {})
+    assert.deepEqual(await duringImport(() => {}), {
+      outcome: "complete",
+      marked: true,
+    })
+  })
+
+  it("goes on retrying the chapters that import failed to embed", async (t) => {
+    t.mock.method(console, "info", () => {})
+    const { outcome } = await duringImport((fake) => {
+      fake.sets.set(EMBEDDING_FAILURES_KEY, new Set(["gen:1"]))
+    })
+    assert.equal(outcome, "indexUnverified")
+  })
+})
+
+describe("retryUntilVerified", () => {
+  it("tries again after a failed or unfinished attempt, until one settles", async (t) => {
+    t.mock.method(console, "error", () => {})
+    let attempts = 0
+
+    const outcome = await retryUntilVerified(async () => {
+      attempts++
+      if (attempts === 1) throw new Error("Redis is away")
+      return attempts === 2 ? "indexUnverified" : "complete"
+    }, 1)
+
+    assert.deepEqual([outcome, attempts], ["complete", 3])
+  })
+
+  // The next start reimports; no retry can add a vector the index refused.
+  it("stops at an index that lacks vectors", async () => {
+    let attempts = 0
+
+    const outcome = await retryUntilVerified(async () => {
+      attempts++
+      return "indexIncomplete"
+    }, 1)
+
+    assert.deepEqual([outcome, attempts], ["indexIncomplete", 1])
   })
 })

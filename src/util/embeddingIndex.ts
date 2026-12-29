@@ -97,6 +97,13 @@ export const verifyEmbeddingIndex = async (client: Client): Promise<void> => {
   }
 }
 
+// The state of the semantic index. Anything short of "complete" still serves the
+// primary data, which is whole in every case; only semantic search waits.
+// "indexUnverified": chapters are recorded as failed to embed, or the index was
+// not checked, so trying again can settle it. "indexIncomplete": it lacks
+// vectors, which only a reimport adds.
+export type IndexOutcome = "complete" | "indexUnverified" | "indexIncomplete"
+
 // Whether the index checks out. Retrying chapters cannot repair a vector it
 // skipped, so on a shortfall the completion marker is dropped: the next start
 // reimports instead of serving a partial index as complete. Any other error
@@ -105,21 +112,21 @@ export const verifyEmbeddingIndex = async (client: Client): Promise<void> => {
 export const verifyIndexOrInvalidate = async (
   client: Client,
   completeKey: string,
-): Promise<boolean> => {
+): Promise<IndexOutcome> => {
   try {
     await verifyEmbeddingIndex(client)
-    return true
+    return "complete"
   } catch (error) {
     if (error instanceof EmbeddingShortfallError) {
       await client.del(completeKey)
       console.warn(
         `WARNING: the embedding index is incomplete, so the import is not marked complete and the next start will reimport: ${error}`,
       )
-    } else {
-      console.warn(
-        `WARNING: the embedding index could not be checked; semantic search is disabled until the next start checks it again: ${error}`,
-      )
+      return "indexIncomplete"
     }
-    return false
+    console.warn(
+      `WARNING: the embedding index could not be checked; semantic search is disabled until it is: ${error}`,
+    )
+    return "indexUnverified"
   }
 }

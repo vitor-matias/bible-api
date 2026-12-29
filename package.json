@@ -30,7 +30,6 @@
     "@types/express-serve-static-core": "5.1.0",
     "@types/node": "^26.6.6",
     "@types/web-push": "^3.6.4",
-    "prettier": "^3.9.6",
     "typescript": "^7.0.2"
   }
 }

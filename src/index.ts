@@ -11,13 +11,20 @@ import {
 } from "./services/reminders/reminders"
 import { importFiles } from "./services/usfmImportService/importFiles"
 import { planImport } from "./services/usfmImportService/planImport"
-import { retryFailedEmbeddings } from "./services/usfmImportService/retryEmbeddings"
+import {
+  completeIndex,
+  retryUntilVerified,
+} from "./services/usfmImportService/retryEmbeddings"
 import { EMBEDDING_FAILURES_KEY } from "./services/usfmImportService/storeChapter"
 import { generateQueryEmbedding } from "./services/voyage/embeddings"
 import { createTaskPool } from "./util/concurrency"
-import { verifyIndexOrInvalidate } from "./util/embeddingIndex"
+import {
+  type IndexOutcome,
+  verifyIndexOrInvalidate,
+} from "./util/embeddingIndex"
 import { FILE_HASHES_KEY } from "./util/fileHashes"
 import { flushDatabase } from "./util/flushDatabase"
+import { withImportLock } from "./util/importLock"
 import {
   getImportState,
   isDataAvailable,
@@ -34,12 +41,14 @@ require("dotenv").config()
 // Chapters whose embeddings failed do not hold it back; see loadFilesIntoMemory.
 // The suffix is part of the storage format: bump it when the layout changes so
 // existing databases reimport instead of being read with the wrong assumptions.
-const IMPORT_COMPLETE_KEY = "importComplete:v7"
+const IMPORT_COMPLETE_KEY = "importComplete:v8"
 
 // The import embeds each chapter in its own request, in the background, with
 // at most 16 in flight. The API's per-minute request limit is enforced in the
 // Voyage client (services/voyage/embeddings.ts), where retries count too.
 const EMBEDDING_CONCURRENCY = 16
+
+const EMBEDDING_RETRY_MS = 5 * 60 * 1000
 
 const app = express()
 app.disable("x-powered-by")
@@ -117,16 +126,10 @@ app.listen(port, () => {
   console.info(`Server is up and running at http://localhost:${port}`)
 })
 
-// What the import leaves behind. Anything short of "complete" still serves the
-// primary data, which is whole in every case; only semantic search waits.
-// "indexUnverified": chapters are recorded as failed to embed, or the stored
-// data was kept without its vector index being checked this start.
-type ImportOutcome = "complete" | "indexUnverified" | "indexIncomplete"
-
 // Never rejects: an import failure is recorded in the import state, and a
 // failed background re-embed only leaves semantic search disabled.
 const startImport = async (): Promise<void> => {
-  let outcome: ImportOutcome
+  let outcome: IndexOutcome
   try {
     outcome = await loadFilesIntoMemory()
   } catch (error) {
@@ -151,11 +154,11 @@ const startImport = async (): Promise<void> => {
   // during the import can leave hundreds), and the check waits out an index
   // rebuild — minutes of 503s if the start waited for either.
   if (outcome === "indexUnverified") {
-    try {
-      await reembedFailedChapters()
-    } catch (error) {
-      console.error("Re-embedding failed chapters failed:", error)
-    }
+    outcome = await retryUntilVerified(
+      reembedFailedChapters,
+      EMBEDDING_RETRY_MS,
+    )
+    if (outcome === "complete") setImportState("ready")
   }
 }
 
@@ -171,23 +174,11 @@ function createImportClient() {
   return client
 }
 
-// Re-embeds the chapters recorded as failed and, once none are left and the
-// index checks out, lifts the degraded state.
-async function reembedFailedChapters(): Promise<void> {
+async function reembedFailedChapters(): Promise<IndexOutcome> {
   const client = createImportClient()
   await client.connect()
   try {
-    const missingEmbeddings = await retryFailedEmbeddings(client)
-    if (missingEmbeddings > 0) {
-      console.warn(
-        `WARNING: embeddings are missing for ${missingEmbeddings} chapter(s); semantic search is disabled until the next start re-embeds them.`,
-      )
-      return
-    }
-
-    if (await verifyIndexOrInvalidate(client, IMPORT_COMPLETE_KEY)) {
-      setImportState("ready")
-    }
+    return await completeIndex(client, IMPORT_COMPLETE_KEY)
   } finally {
     await client.quit()
   }
@@ -198,77 +189,81 @@ async function reembedFailedChapters(): Promise<void> {
 // books when it can (see importFiles), unless started with --reimport.
 // Resolves to the state of the semantic index; re-embedding failed chapters is
 // left to the caller.
-async function loadFilesIntoMemory(): Promise<ImportOutcome> {
-  const start = Date.now()
-  const filePath = process.env.PATH_TO_TEXTS as string
-
+async function loadFilesIntoMemory(): Promise<IndexOutcome> {
   const client = createImportClient()
   await client.connect()
   try {
-    // Before anything can be flushed.
-    await assertRedisModules(client)
-
-    const evicted = await clearCache(client)
-    if (evicted > 0) console.info(`Evicted ${evicted} cached response(s).`)
-
-    const plan = await planImport(client, {
-      filePath,
-      completeKey: IMPORT_COMPLETE_KEY,
-      reimport: process.argv.includes("--reimport"),
-      pingEmbeddings: () => generateQueryEmbedding("ping"),
-    })
-    // Kept data is checked in the background before semantic search is
-    // served: the last start may have been stopped after writing the
-    // completion marker but before its own index check finished.
-    if (!plan) return "indexUnverified"
-
-    // Books are stored one at a time, in order (their position numbers the
-    // verses), while chapter embedding calls run behind them in the pool.
-    const embeddings = createTaskPool(EMBEDDING_CONCURRENCY)
-    try {
-      await importFiles(client, {
-        dir: filePath,
-        files: plan.files,
-        changed: plan.changed,
-        completeKey: IMPORT_COMPLETE_KEY,
-        flush: flushDatabase,
-        embeddings,
-      })
-    } catch (error) {
-      // Let in-flight embedding calls settle before the client is closed
-      // under them; the storage error is the one worth reporting.
-      await embeddings.drain().catch(() => {})
-      throw error
-    }
-    // Every chapter's embedding must have landed (or been recorded as failed)
-    // before the failure set is read below.
-    await embeddings.drain()
-
-    // A chapter whose embedding call failed is recorded in Redis rather than
-    // blocking the marker: the primary data is complete, and those chapters
-    // are re-embedded (now, in the background, and on later starts) instead of
-    // flushing and reimporting everything. The hashes go in first: a crash
-    // between the two writes leaves no marker, so the next start reimports.
-    await client.hSet(FILE_HASHES_KEY, plan.fileHashes)
-    await client.set(IMPORT_COMPLETE_KEY, "1")
-    // Again now it's done: another process on this Redis may have cached
-    // responses (the catalog, its hash) read from the partial data meanwhile.
-    // Best-effort: the data is complete, so a failure must not fail the import.
-    await clearCache(client).catch((error) =>
-      console.warn(
-        `Failed to clear cached responses after the import: ${error}`,
-      ),
-    )
-
-    console.log(`load complete. took ${(Date.now() - start) / 1000}s`)
-
-    if ((await client.sCard(EMBEDDING_FAILURES_KEY)) > 0) {
-      return "indexUnverified"
-    }
-    return (await verifyIndexOrInvalidate(client, IMPORT_COMPLETE_KEY))
-      ? "complete"
-      : "indexIncomplete"
+    // The plan is made under the lock: after waiting out another process's
+    // import there is nothing left to do.
+    return await withImportLock(client, () => importTexts(client))
   } finally {
     await client.quit()
   }
+}
+
+async function importTexts(
+  client: ReturnType<typeof createImportClient>,
+): Promise<IndexOutcome> {
+  const start = Date.now()
+  const filePath = process.env.PATH_TO_TEXTS as string
+
+  // Before anything can be flushed.
+  await assertRedisModules(client)
+
+  const evicted = await clearCache(client)
+  if (evicted > 0) console.info(`Evicted ${evicted} cached response(s).`)
+
+  const plan = await planImport(client, {
+    filePath,
+    completeKey: IMPORT_COMPLETE_KEY,
+    reimport: process.argv.includes("--reimport"),
+    pingEmbeddings: () => generateQueryEmbedding("ping"),
+  })
+  // Kept data is checked in the background before semantic search is
+  // served: the last start may have been stopped after writing the
+  // completion marker but before its own index check finished.
+  if (!plan) return "indexUnverified"
+
+  // Books are stored one at a time, in order (their position numbers the
+  // verses), while chapter embedding calls run behind them in the pool.
+  const embeddings = createTaskPool(EMBEDDING_CONCURRENCY)
+  try {
+    await importFiles(client, {
+      dir: filePath,
+      files: plan.files,
+      changed: plan.changed,
+      completeKey: IMPORT_COMPLETE_KEY,
+      flush: flushDatabase,
+      embeddings,
+    })
+  } catch (error) {
+    // Let in-flight embedding calls settle before the client is closed
+    // under them; the storage error is the one worth reporting.
+    await embeddings.drain().catch(() => {})
+    throw error
+  }
+  // Every chapter's embedding must have landed (or been recorded as failed)
+  // before the failure set is read below.
+  await embeddings.drain()
+
+  // A chapter whose embedding call failed is recorded in Redis rather than
+  // blocking the marker: the primary data is complete, and those chapters
+  // are re-embedded (in the background, until none is left) instead of
+  // flushing and reimporting everything. The hashes go in first: a crash
+  // between the two writes leaves no marker, so the next start reimports.
+  await client.hSet(FILE_HASHES_KEY, plan.fileHashes)
+  await client.set(IMPORT_COMPLETE_KEY, "1")
+  // Again now it's done: another process on this Redis may have cached
+  // responses (the catalog, its hash) read from the partial data meanwhile.
+  // Best-effort: the data is complete, so a failure must not fail the import.
+  await clearCache(client).catch((error) =>
+    console.warn(`Failed to clear cached responses after the import: ${error}`),
+  )
+
+  console.log(`load complete. took ${(Date.now() - start) / 1000}s`)
+
+  if ((await client.sCard(EMBEDDING_FAILURES_KEY)) > 0) {
+    return "indexUnverified"
+  }
+  return verifyIndexOrInvalidate(client, IMPORT_COMPLETE_KEY)
 }

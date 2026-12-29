@@ -60,6 +60,40 @@ export const remindersRateLimiter = rateLimit({
   legacyHeaders: false, // Disable the `X-RateLimit-*` headers
 })
 
+const isFullBookRead = (req: Request) =>
+  req.query.withChapters === "true" || req.query.withVerses === "true"
+
+// shortcut: a guess at what the server can hold, per process; every full-Bible
+// reply in progress keeps its own ~20 MB copy (20 at once peaked near 760 MB).
+// Raise it if readers are refused while memory is free.
+export const MAX_FULL_BOOK_REPLIES = 20
+let fullBookReplies = 0
+
+// Caps the full reads in progress, cached ones included, which the rate limiter
+// never sees. Not counted per client: behind a proxy without TRUST_PROXY every
+// reader has the same address.
+export const fullBookConcurrencyLimit = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  if (!isFullBookRead(req)) return next()
+  // Gone already: its "close" was emitted, so its place would never be freed.
+  if (res.destroyed) return
+  if (fullBookReplies >= MAX_FULL_BOOK_REPLIES) {
+    return res
+      .status(503)
+      .set("Retry-After", "5")
+      .json({ error: "Too many downloads at once, please try again shortly." })
+  }
+  fullBookReplies++
+  // Emitted once, whether the reply was sent or the client left.
+  res.once("close", () => {
+    fullBookReplies--
+  })
+  next()
+}
+
 // Rate-limits the variants that fan out to getBook(..., true) — withChapters on
 // the books listing and withVerses on a single book. Both read every verse of
 // every chapter they touch; the plain listings are cheap and cached.
@@ -68,7 +102,7 @@ export const fullBookRateLimit = (
   res: Response,
   next: NextFunction,
 ) => {
-  if (req.query.withChapters === "true" || req.query.withVerses === "true") {
+  if (isFullBookRead(req)) {
     return fullBookRateLimiter(req, res, next)
   }
   return next()

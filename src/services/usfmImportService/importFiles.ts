@@ -54,8 +54,8 @@ const planBookUpdate = async (
   return inPlace ? update : undefined
 }
 
-// Everything storeBook writes for a book. It must all go first: stored verses
-// and titles are added to, not overwritten.
+// Everything storeBook writes for a book. It must all go first: a verse or
+// chapter the new file no longer has would stay.
 const deleteBook = async (client: Client, id: string): Promise<void> => {
   const prefixes = [
     "verse:",

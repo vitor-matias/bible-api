@@ -11,7 +11,7 @@ import { extractVerseText, storeVerse } from "./storeVerse"
 
 // Chapters whose embeddings failed transiently, as "bookId:chapter" members.
 // Persisted in Redis (and cleared by flushDatabase with everything else) so a
-// later start can re-embed just these chapters instead of reimporting the
+// later retry can re-embed just these chapters instead of reimporting the
 // whole corpus; semantic search stays disabled while the set is non-empty.
 export const EMBEDDING_FAILURES_KEY = "embeddingFailures"
 
@@ -249,7 +249,7 @@ export const storeChapter = async (
         await embedAndStoreVerses(client, versesData)
       } catch (error) {
         // Never stop the import over embeddings: the primary data matters
-        // more. The chapter is recorded and re-embedded on a later start, and
+        // more. The chapter is recorded and re-embedded later, and
         // semantic search stays disabled until then.
         console.error(
           `Failed to generate embeddings for ${bookCode} ${chapterNumber}:`,

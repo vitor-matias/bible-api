@@ -1,5 +1,10 @@
 import type { createClient } from "redis"
+import {
+  type IndexOutcome,
+  verifyIndexOrInvalidate,
+} from "../../util/embeddingIndex"
 import { NotFoundError } from "../../util/errors"
+import { withImportLock } from "../../util/importLock"
 import { getChapter } from "../chapter/getChapter"
 import {
   collectForEmbedding,
@@ -68,4 +73,45 @@ export const retryFailedEmbeddings = async (
   }
 
   return client.sCard(EMBEDDING_FAILURES_KEY)
+}
+
+// Re-embeds the chapters recorded as failed and, once none are left, checks the
+// index.
+export const completeIndex = async (
+  client: ReturnType<typeof createClient>,
+  completeKey: string,
+): Promise<IndexOutcome> => {
+  const missing = await retryFailedEmbeddings(client)
+  if (missing > 0) {
+    console.warn(
+      `WARNING: embeddings are missing for ${missing} chapter(s); semantic search is disabled until a retry embeds them.`,
+    )
+    return "indexUnverified"
+  }
+  // Under the lock: in the middle of another process's import the index looks
+  // short of vectors, and the check would delete that import's marker. Only the
+  // check: re-embedding is slow, and would hold up every other start.
+  return withImportLock(client, async () =>
+    (await client.sCard(EMBEDDING_FAILURES_KEY)) > 0
+      ? "indexUnverified"
+      : verifyIndexOrInvalidate(client, completeKey),
+  )
+}
+
+// Repeats `attempt` until the state of the semantic index is known: a Voyage or
+// Redis outage that outlasts one attempt must not keep semantic search off
+// until someone restarts the process.
+export const retryUntilVerified = async (
+  attempt: () => Promise<IndexOutcome>,
+  waitMs: number,
+): Promise<IndexOutcome> => {
+  for (;;) {
+    try {
+      const outcome = await attempt() // NOSONAR
+      if (outcome !== "indexUnverified") return outcome
+    } catch (error) {
+      console.error("Re-embedding failed chapters failed:", error)
+    }
+    await new Promise((resolve) => setTimeout(resolve, waitMs)) // NOSONAR
+  }
 }
