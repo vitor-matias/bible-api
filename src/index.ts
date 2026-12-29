@@ -12,7 +12,7 @@ import {
 import { importFiles } from "./services/usfmImportService/importFiles"
 import { planImport } from "./services/usfmImportService/planImport"
 import {
-  retryFailedEmbeddings,
+  completeIndex,
   retryUntilVerified,
 } from "./services/usfmImportService/retryEmbeddings"
 import { EMBEDDING_FAILURES_KEY } from "./services/usfmImportService/storeChapter"
@@ -174,20 +174,11 @@ function createImportClient() {
   return client
 }
 
-// Re-embeds the chapters recorded as failed and, once none are left, checks the
-// index.
 async function reembedFailedChapters(): Promise<IndexOutcome> {
   const client = createImportClient()
   await client.connect()
   try {
-    const missingEmbeddings = await retryFailedEmbeddings(client)
-    if (missingEmbeddings > 0) {
-      console.warn(
-        `WARNING: embeddings are missing for ${missingEmbeddings} chapter(s); semantic search is disabled until a retry embeds them.`,
-      )
-      return "indexUnverified"
-    }
-    return await verifyIndexOrInvalidate(client, IMPORT_COMPLETE_KEY)
+    return await completeIndex(client, IMPORT_COMPLETE_KEY)
   } finally {
     await client.quit()
   }

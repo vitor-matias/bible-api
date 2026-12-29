@@ -9,8 +9,13 @@ import {
   startVoyageStub,
 } from "../../testing/voyageStub"
 import type { TaskPool } from "../../util/concurrency"
+import { IMPORT_LOCK_KEY } from "../../util/importLock"
 import { verseKey } from "../verse/getVerse"
-import { retryFailedEmbeddings, retryUntilVerified } from "./retryEmbeddings"
+import {
+  completeIndex,
+  retryFailedEmbeddings,
+  retryUntilVerified,
+} from "./retryEmbeddings"
 import { storeBook } from "./storeBook"
 import { EMBEDDING_FAILURES_KEY } from "./storeChapter"
 import {
@@ -313,6 +318,49 @@ describe("retryFailedEmbeddings", () => {
 
     assert.equal(await retryFailedEmbeddings(fake.client), 5)
     assert.equal(stub.requests.length - before, 3)
+  })
+})
+
+describe("completeIndex", () => {
+  const MARKER = "importComplete:test"
+
+  // A check started while another process imports: that process has stored a
+  // vector the index doesn't hold yet, and ends its import with `finish`.
+  const duringImport = async (
+    finish: (fake: ReturnType<typeof createFakeRedis>) => void,
+  ) => {
+    let indexed = 0
+    const fake = createFakeRedis(undefined, () => ({
+      indexing: 0,
+      num_docs: indexed,
+      hash_indexing_failures: 0,
+    }))
+    fake.strings.set(IMPORT_LOCK_KEY, "another process")
+    fake.hashes.set("embedding:gen:1:1", { key: "verse:gen:1:1" })
+
+    const outcome = completeIndex(fake.client, MARKER)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    indexed = 1
+    fake.strings.set(MARKER, "1")
+    finish(fake)
+    fake.strings.delete(IMPORT_LOCK_KEY)
+    return { outcome: await outcome, marked: fake.strings.has(MARKER) }
+  }
+
+  it("leaves an import in progress to finish before it checks the index", async (t) => {
+    t.mock.method(console, "info", () => {})
+    assert.deepEqual(await duringImport(() => {}), {
+      outcome: "complete",
+      marked: true,
+    })
+  })
+
+  it("goes on retrying the chapters that import failed to embed", async (t) => {
+    t.mock.method(console, "info", () => {})
+    const { outcome } = await duringImport((fake) => {
+      fake.sets.set(EMBEDDING_FAILURES_KEY, new Set(["gen:1"]))
+    })
+    assert.equal(outcome, "indexUnverified")
   })
 })
 
