@@ -36,10 +36,21 @@ export const withImportLock = async <T>(
     await new Promise((resolve) => setTimeout(resolve, pollMs)) // NOSONAR
   }
 
+  // shortcut: an import paused past the expiry goes on beside the one that took
+  // its lock; stopping it needs a check before each write.
+  const renew = async () => {
+    const holder = await client.get(IMPORT_LOCK_KEY)
+    if (holder === token) {
+      await client.expire(IMPORT_LOCK_KEY, LOCK_TTL_SECONDS)
+    } else if (holder === null) {
+      // Expired or evicted. NX: another process may take it first.
+      await client.set(IMPORT_LOCK_KEY, token, { condition: "NX", expiration })
+    } else {
+      console.warn("Import lock lost: another process is importing too.")
+    }
+  }
   const renewal = setInterval(() => {
-    client
-      .set(IMPORT_LOCK_KEY, token, { expiration })
-      .catch((error) => console.warn(`Import lock not renewed: ${error}`))
+    renew().catch((error) => console.warn(`Import lock not renewed: ${error}`))
   }, RENEW_MS)
   try {
     return await task()
