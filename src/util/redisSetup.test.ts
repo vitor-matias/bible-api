@@ -85,8 +85,8 @@ describe("verifyIndexOrInvalidate", () => {
     const fake = createFakeRedis(undefined, info)
     await storeVectors(fake, 2)
     await fake.client.set(MARKER, "1")
-    const ok = await verifyIndexOrInvalidate(fake.client, MARKER)
-    return { ok, marked: fake.strings.has(MARKER) }
+    const outcome = await verifyIndexOrInvalidate(fake.client, MARKER)
+    return { outcome, marked: fake.strings.has(MARKER) }
   }
 
   it("drops the completion marker only for a real shortfall", async () => {
@@ -95,8 +95,14 @@ describe("verifyIndexOrInvalidate", () => {
       num_docs,
       hash_indexing_failures: 0,
     })
-    assert.deepEqual(await check(info(2)), { ok: true, marked: true })
-    assert.deepEqual(await check(info(1)), { ok: false, marked: false })
+    assert.deepEqual(await check(info(2)), {
+      outcome: "complete",
+      marked: true,
+    })
+    assert.deepEqual(await check(info(1)), {
+      outcome: "indexIncomplete",
+      marked: false,
+    })
   })
 
   // Dropping it would flush and re-embed data there is nothing wrong with.
@@ -104,7 +110,10 @@ describe("verifyIndexOrInvalidate", () => {
     const loading = () => {
       throw new Error("LOADING Redis is loading the dataset in memory")
     }
-    assert.deepEqual(await check(loading), { ok: false, marked: true })
+    assert.deepEqual(await check(loading), {
+      outcome: "indexUnverified",
+      marked: true,
+    })
   })
 })
 

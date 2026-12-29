@@ -1,6 +1,7 @@
 import type express from "express"
 import { checkCache } from "../middleware/checkCache"
 import {
+  fullBookConcurrencyLimit,
   fullBookRateLimit,
   fullBookRateLimiter,
   searchRateLimit,
@@ -126,9 +127,12 @@ export default function setEndpoints(
     fullBookRateLimiter,
     getCatalogHashController,
   )
+  // The cap on full reads at once sits before checkCache: a cached replay holds
+  // as much memory as a miss.
   app.get(
     "/v1/books",
     validateBooksParams,
+    fullBookConcurrencyLimit,
     checkCache,
     fullBookRateLimit,
     getBooksController,
@@ -144,6 +148,7 @@ export default function setEndpoints(
   app.get(
     "/v1/:book",
     validateQueryParams(["withVerses"]),
+    fullBookConcurrencyLimit,
     checkCache,
     fullBookRateLimit,
     getBookController,

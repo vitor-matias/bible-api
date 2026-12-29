@@ -1,4 +1,5 @@
 import type { createClient } from "redis"
+import type { IndexOutcome } from "../../util/embeddingIndex"
 import { NotFoundError } from "../../util/errors"
 import { getChapter } from "../chapter/getChapter"
 import {
@@ -68,4 +69,22 @@ export const retryFailedEmbeddings = async (
   }
 
   return client.sCard(EMBEDDING_FAILURES_KEY)
+}
+
+// Repeats `attempt` until the state of the semantic index is known: a Voyage or
+// Redis outage that outlasts one attempt must not keep semantic search off
+// until someone restarts the process.
+export const retryUntilVerified = async (
+  attempt: () => Promise<IndexOutcome>,
+  waitMs: number,
+): Promise<IndexOutcome> => {
+  for (;;) {
+    try {
+      const outcome = await attempt() // NOSONAR
+      if (outcome !== "indexUnverified") return outcome
+    } catch (error) {
+      console.error("Re-embedding failed chapters failed:", error)
+    }
+    await new Promise((resolve) => setTimeout(resolve, waitMs)) // NOSONAR
+  }
 }

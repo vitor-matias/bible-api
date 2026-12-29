@@ -9,6 +9,14 @@ npm start
 npm test
 ```
 
+The search tests need a real Redis Stack and are skipped without one. They
+erase the database `TEST_REDIS_URL` names, so never point it at one you keep:
+
+```sh
+docker run -d --rm -p 127.0.0.1:6390:6379 redis/redis-stack-server
+TEST_REDIS_URL=redis://127.0.0.1:6390 npm test
+```
+
 ## +365 reminders
 
 The app can subscribe to a daily Web Push reminder for the +365 plan

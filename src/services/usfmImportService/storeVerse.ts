@@ -1,6 +1,6 @@
 import type { createClient } from "redis"
 import { normalizeText } from "../../util/normalizeText"
-import { getVerse, verseKey } from "../verse/getVerse"
+import { verseKey } from "../verse/getVerse"
 
 // Runs of ASCII whitespace collapse to one space, so a note that wraps
 // mid-sentence in the source reads as a single line. Non-breaking spaces are
@@ -237,6 +237,11 @@ const absorbHeadingSpans = (objects: USFMVerseObject[]): USFMVerseObject[] => {
   return out
 }
 
+const isVerseText = (
+  part: Verse["text"][number],
+): part is _Text | Quote | Paragraph =>
+  ["text", "quote", "paragraph"].includes(part.type)
+
 const isItalic = (part: Verse["text"][number]) =>
   "italic" in part && part.italic === true
 
@@ -244,7 +249,7 @@ const isItalic = (part: Verse["text"][number]) =>
 // joins the one before it when either is italic and it is text, neither is the
 // divine name, and the one before holds words of its own or opens the line (an empty quote or
 // the zero-width space of a verse number is a split the marks did not make).
-// The embedding text and the search values both come from these runs.
+// The embedding text and the search value both come from these runs.
 const unsplitRuns = (parts: Verse["text"]): Verse["text"][] => {
   const runs: Verse["text"][] = []
   for (const part of parts) {
@@ -288,12 +293,7 @@ export const storeVerse = async (
   },
 ): Promise<Verse> => {
   const searchId = `${String(bookNumber).padStart(2, "0")}-${String(chapterNumber).padStart(3, "0")}-${String(verseNumber).padStart(3, "0")}`
-  const verseData: Verse = (await getVerse(
-    client,
-    bookId,
-    chapterNumber,
-    verseNumber,
-  )) || {
+  const verseData: Verse = {
     bookId,
     searchId,
     chapterNumber,
@@ -310,7 +310,6 @@ export const storeVerse = async (
     o.tag === "mt" ? { ...o, tag: "ms" } : o,
   )
   const objects = splitNestedNames(absorbHeadingSpans(headed))
-  const firstNew = verseData.text.length
   for (const [index, verseObject] of objects.entries()) {
     const previous = objects[index - 1]
     const next = objects[index + 1]
@@ -416,14 +415,12 @@ export const storeVerse = async (
     }
   }
 
-  // Where \it marks split what would have been one text part, the first piece
-  // carries the whole part's normalizedText and the others none, so the search
-  // index holds the values it would hold for the unmarked text: a phrase that
-  // runs across a span still matches.
-  for (const run of unsplitRuns(verseData.text.slice(firstNew))) {
-    if (run.length < 2) continue
-    const [head, ...tail] = run as (_Text | Quote | Paragraph)[]
-    head.normalizedText = normalizeText(run.map((t) => t.text).join(""))
+  // The index matches a phrase inside one value only, and the divine name, the
+  // lines of a poem and \it marks split a verse into several parts. So the first
+  // part carries the whole verse's normalizedText and the others none.
+  const [head, ...tail] = verseData.text.filter(isVerseText)
+  if (head) {
+    head.normalizedText = normalizeText(extractVerseText(verseData))
     for (const part of tail) part.normalizedText = ""
   }
 
@@ -454,7 +451,7 @@ export const storeVerse = async (
  */
 export const extractVerseText = (verseData: Verse): string => {
   return unsplitRuns(verseData.text)
-    .filter(([head]) => ["text", "quote", "paragraph"].includes(head.type))
+    .filter(([head]) => isVerseText(head))
     .map((run) =>
       run
         .map((t) => t.text.replace(/\u200B/g, ""))

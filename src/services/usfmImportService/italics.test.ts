@@ -207,7 +207,6 @@ describe("a poetry line that is one span", () => {
       { type: "quote", text: "outra", identLevel: 2, italic: true },
       { type: "text", text: " e mais", allCaps: false },
     ])
-    assert.equal((verse.text[1] as Quote).normalizedText, "linha")
   })
 
   it("is one quote carrying allCaps: true for the divine name", async () => {
@@ -475,6 +474,35 @@ ${plain}`,
       verse.text.map((t) => (t as _Text).normalizedText),
       ["foi dito: nao cometeras adulterio. eu digo", "", ""],
     )
+  })
+})
+
+// The index matches a phrase inside one value only, so a verse split over
+// several parts is searched through one value holding all its words.
+describe("a verse's search text", () => {
+  const search = async (body: string) =>
+    (await verseOf(body)).text.map((t) => (t as Partial<_Text>).normalizedText)
+
+  it("runs across the divine name and the lines of a poem", async () => {
+    const values = await search(String.raw`\q1
+\v 1 O \nd Senhor\nd* é meu pastor:
+\q2 nada me falta.`)
+
+    const [whole, ...rest] = values.filter(Boolean)
+    assert.equal(
+      whole?.replace(/\s+/g, " "),
+      "o senhor e meu pastor: nada me falta.",
+    )
+    assert.deepEqual(rest, [])
+  })
+
+  it("leaves a heading its own value", async () => {
+    const values = await search(String.raw`\p
+\v 1 Antes
+\s1 Título
+\p depois`)
+
+    assert.deepEqual(values.filter(Boolean), ["antes depois", "titulo"])
   })
 })
 

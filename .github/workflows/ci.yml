@@ -12,7 +12,17 @@ jobs:
   test:
     name: Tests and SonarCloud analysis
     runs-on: ubuntu-latest
+    services:
+      redis:
+        # 7.4.0-v8
+        image: redis/redis-stack-server@sha256:798ab84d9f266936b034ab11c4d04a2b8e4b441884c5aa7d17ac951eefdf742a
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s --health-retries 15
     env:
+      # The search tests skip themselves without it.
+      TEST_REDIS_URL: redis://127.0.0.1:6379
       # Only whether the secret is set: the token itself reaches the scan step
       # alone, never the steps that run dependency and test code.
       HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
