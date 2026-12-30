@@ -23,6 +23,15 @@ export const getBooksController = async (req: Request, res: Response) => {
   res.json(await listBooks(res.locals.client, withChapters === "true"))
 }
 
+const hashCatalog = async (client: ReturnType<typeof createClient>) => {
+  const books = await listBooks(client, true)
+  return createHash("sha256").update(JSON.stringify(books)).digest("hex")
+}
+
+// The build in progress, which every request that misses meanwhile awaits:
+// one of its own each would hold the ~20 MB catalog once per reader.
+let building: Promise<string> | undefined
+
 /**
  * The hash of the full catalog (/v1/books?withChapters=true), which the apps
  * keep offline: one that hashes differently from their copy downloads it
@@ -34,8 +43,8 @@ export const getCatalogHashController = async (
   _req: Request,
   res: Response,
 ) => {
-  const books = await listBooks(res.locals.client, true)
-  res.json({
-    hash: createHash("sha256").update(JSON.stringify(books)).digest("hex"),
+  building ??= hashCatalog(res.locals.client).finally(() => {
+    building = undefined
   })
+  res.json({ hash: await building })
 }

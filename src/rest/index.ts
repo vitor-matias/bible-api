@@ -119,7 +119,8 @@ export default function setEndpoints(
   // The full-book limiter sits after checkCache: it guards the expensive
   // materialization on a miss, and a cached replay must not spend that budget.
   // Ahead of "/v1/:book/:chapter", which has its shape. A miss reads the
-  // whole catalog, so it is limited as the full listing is.
+  // whole catalog, so it is limited as the full listing is; not by the cap on
+  // full reads below, as misses at once share one build (books.ts).
   app.get(
     "/v1/books/hash",
     noQueryParams,

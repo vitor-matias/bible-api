@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { after, before, describe, it } from "node:test"
+import { after, before, describe, it, mock } from "node:test"
 import type { Request, Response } from "express"
 import { verseKey } from "../services/verse/getVerse"
 import { fakeBible, verse } from "../testing/bibleFixture"
@@ -158,6 +158,34 @@ describe("getBookController / getBooksController", () => {
 })
 
 describe("getCatalogHashController", () => {
+  // The cache is empty after every start, and the apps ask for the hash as
+  // they open: each miss building its own copy of the Bible fills the memory.
+  it("shares one build between the requests that miss together", async () => {
+    const { client } = await fakeBible()
+    const read = mock.method(client, "lRange")
+
+    const together = await Promise.all(
+      [1, 2, 3].map(() => call(getCatalogHashController, client, {})),
+    )
+    assert.equal(read.mock.callCount(), 1)
+    for (const sent of together) assert.deepEqual(sent, together[0])
+
+    // Not kept past the build, or it would outlive a change of the data.
+    await call(getCatalogHashController, client, {})
+    assert.equal(read.mock.callCount(), 2)
+  })
+
+  it("builds again after a build that failed", async () => {
+    const { client } = await fakeBible()
+    const read = mock.method(client, "lRange", async () => {
+      throw new Error("connection lost")
+    })
+    await assert.rejects(call(getCatalogHashController, client, {}))
+    read.mock.restore()
+    const sent = await call(getCatalogHashController, client, {})
+    assert.equal(sent.status, 200)
+  })
+
   it("hashes the full catalog, so a changed import hashes differently", async () => {
     const { client } = await fakeBible()
     const first = await call(getCatalogHashController, client, {})
