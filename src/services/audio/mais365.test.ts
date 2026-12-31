@@ -201,6 +201,23 @@ describe("findChapterStarts", () => {
     )
   })
 
+  it("doesn't take a book named in the announcement for its heading", () => {
+    const heard = [
+      { start: 5, text: " Hoje vamos ouvir" },
+      { start: 8, text: " Judas" },
+      { start: 9, text: " e Provérbios 30." },
+      { start: 40, text: " Judas" },
+    ]
+    assert.deepEqual(
+      findChapterStarts(
+        heard,
+        [{ bookId: "jud", chapter: 1 }],
+        [{ id: "jud", shortName: "Judas", chapterCount: 1 }],
+      ),
+      [40],
+    )
+  })
+
   it("starts an unannounced first reading after the day's announcement", () => {
     // Dia 6: "…vamos ouvir Génesis 12 e 13," | "Jó 1 e 2 e Provérbios 1, 1 a 7."
     // then Génesis 12 read straight away; Jó and Provérbios headed, the
