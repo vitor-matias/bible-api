@@ -366,11 +366,6 @@ const statusOf = (error: unknown) =>
     ? error.statusCode
     : undefined
 
-// A push service host that does not exist: an endpoint made up, not a
-// subscription that will ever work.
-const unknownHost = (error: unknown) =>
-  isObject(error) && error.code === "ENOTFOUND"
-
 // One pass over every subscription. lastSent is written before the push, so a
 // reminder is tried once a day at most: a transient failure loses that day's
 // reminder (the goodbye too) rather than retrying (and possibly repeating it)
@@ -440,13 +435,13 @@ export const sendDueReminders = async (
     } catch (error) {
       if (await deleted()) return
       const status = statusOf(error)
-      // The push service says the subscription is gone for good, its host
-      // doesn't exist, or it has failed every day for a week (a dead host,
-      // keys that cannot encrypt).
+      // The push service says the subscription is gone for good, or it has
+      // failed every day for a week (a dead host, keys that cannot encrypt).
+      // A host that doesn't resolve is no proof by itself: our own DNS can
+      // fail for a moment, for every subscription at once.
       if (
         status === 404 ||
         status === 410 ||
-        unknownHost(error) ||
         (await client.hIncrBy(keyFor(id), "failures", 1)) >= MAX_FAILED_DAYS
       ) {
         await client.multi().del(keyFor(id)).sRem(IDS_KEY, id).exec()

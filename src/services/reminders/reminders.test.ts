@@ -470,14 +470,23 @@ describe("sendDueReminders", () => {
     })
   }
 
-  it("removes a subscription whose push host does not exist", async () => {
+  // What a resolver's hiccup looks like too: dropping on it would silently
+  // end every reminder due in that pass.
+  it("counts a push host that does not resolve as one failed day", async () => {
     const { client, send, fail, hashes, sets } = await setup()
-    fail(
-      Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }),
-    )
-    await sendDueReminders(client, send, new Date("2026-11-26T09:00:00Z"))
-    assert.equal(hashes.has(key), false)
-    assert.equal(sets.get("reminders")?.size, 0)
+    const warn = mock.method(console, "warn", () => {})
+    try {
+      fail(
+        Object.assign(new Error("getaddrinfo ENOTFOUND"), {
+          code: "ENOTFOUND",
+        }),
+      )
+      await sendDueReminders(client, send, new Date("2026-11-26T09:00:00Z"))
+      assert.equal(hashes.get(key)?.failures, "1")
+      assert.equal(sets.get("reminders")?.size, 1)
+    } finally {
+      warn.mock.restore()
+    }
   })
 
   // Deleted while its push was in flight: nothing of it may be left behind for
