@@ -1763,13 +1763,9 @@ const writeOut = (ran: PlanDay[], run: Run) => {
   for (const problem of problems) console.log(`  ${problem}`)
 }
 
-const main = async () => {
-  fs.mkdirSync(CACHE, { recursive: true })
-  const books = (await (await fetch(`${API}/v1/books`)).json()) as BookName[]
-  const feed = await (await fetch(FEED)).text()
-  const run: Run = { books, chapters: {}, problems: [] }
+/** The feed's introductions, ready, and the days still to be timed. */
+const splitFeed = (feed: string) => {
   const days: PlanDay[] = []
-
   let lastDay = 0
   const toTime: Episode[] = []
   // A special published again (Dia 0's, on 31 Dec 2026) stays out.
@@ -1787,6 +1783,15 @@ const main = async () => {
     if (onlyDays && !onlyDays.has(episode.day)) continue
     toTime.push(episode)
   }
+  return { days, toTime }
+}
+
+const main = async () => {
+  fs.mkdirSync(CACHE, { recursive: true })
+  const books = (await (await fetch(`${API}/v1/books`)).json()) as BookName[]
+  const feed = await (await fetch(FEED)).text()
+  const run: Run = { books, chapters: {}, problems: [] }
+  const { days, toTime } = splitFeed(feed)
   // JOBS days at once, each with its own timings and problems, joined in
   // the feed's order: the output is the same whatever finishes first.
   console.log(`${toTime.length} days, ${JOBS} at a time`)
