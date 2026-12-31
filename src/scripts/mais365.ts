@@ -649,6 +649,14 @@ const HEADING_FIXES: Record<number, Record<string, number>> = {
   319: { "luk 19": 600.96 },
   320: { "luk 21": 379.82, "luk 22": 636.52 },
   321: { "luk 23": 286.5 },
+  // In the jingle before the heading, or past it («Apocalipse 22»).
+  338: { "pro 28": 741.9 },
+  340: { "pro 28": 727.1 },
+  346: { "gal 5": 533.6 },
+  351: { "col 2": 736.2 },
+  360: { "tit 3": 906.9 },
+  362: { "rev 14": 387.2 },
+  365: { "rev 22": 332.2 },
 }
 
 // A part's spoken title whose end fell before its chapter's number was said
@@ -690,6 +698,9 @@ const END_FIXES: Record<number, Record<string, number>> = {
   227: { "ezk 31": 525.17 },
   246: { "jdt 1": 649.79 },
   275: { "neh 7": 588.69 },
+  // Cut short of Tito 2's last sentence; run on through the jingle.
+  360: { "tit 2": 902.95 },
+  362: { "rev 13": 383.1 },
 }
 
 // A reading's name as printed, and the verse its link opens at, where its
@@ -741,6 +752,8 @@ const DESCRIPTION_FIXES: Record<number, [string, string][]> = {
   155: [["Salmo 21", "Salmo 20"]],
   156: [["Salmo 22", "Salmo 21"]],
   173: [["Salmo 77", "Salmo 127"]],
+  // The book is «Filémon» here: the feed's spelling matches none.
+  361: [["Filemom", "Filémon"]],
 }
 
 /** "00:22:24", "22:24" or "1344": seconds. */
@@ -1759,9 +1772,13 @@ const main = async () => {
 
   let lastDay = 0
   const toTime: Episode[] = []
+  // A special published again (Dia 0's, on 31 Dec 2026) stays out.
+  const specials = new Set<string>()
   for (const { item, title } of feedItems(feed)) {
     const episode = episodeOf(item, title)
     if (!episode.day) {
+      if (specials.has(episode.title)) continue
+      specials.add(episode.title)
       const intro = introductionAfter(lastDay, episode)
       if (intro) days.push(intro)
       continue

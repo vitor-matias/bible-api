@@ -51,14 +51,16 @@ const ALIASES: Record<string, string[]> = {
 }
 
 // Readers say "2º Livro dos Reis 25" or "Segundo o livro das Crónicas, 36"
-// for what the books list calls "2 Reis" and "2 Crónicas".
-const ORDINALS = /^(primeiro|segundo|terceiro)\b/
+// for what the books list calls "2 Reis" and "2 Crónicas"; letters likewise,
+// "Primeira Carta aos Tessalonicenses 1", "Carta de São Tiago 1".
+const ORDINALS = /^(primeir|segund|terceir)[oa]\b/
 const asShortName = (said: string): string =>
   said
-    .replace(ORDINALS, (word) =>
-      String(["primeiro", "segundo", "terceiro"].indexOf(word) + 1),
+    .replace(ORDINALS, (_, stem: string) =>
+      String(["primeir", "segund", "terceir"].indexOf(stem) + 1),
     )
     .replace(/^(\d )?(?:o )?livro d[aeo]s? /, "$1")
+    .replace(/^(\d )?carta (?:(?:de|a|ao|aos) )?(?:sao )?/, "$1")
 
 // Whisper now and then writes a heading's number as a numeral ("Jó I",
 // "Ben Sirá XX") or in words ("Bene cerá cinco").
@@ -220,7 +222,10 @@ export const findChapterStarts = (
     // Read in part, its verses alone can be all Whisper keeps of the heading
     // ("Provérbios 1, 1 a 7" heard as "1 a 7").
     const range = verses && `${verses[0]} a ${verses[1]}`
+    // A book of one chapter is named without its number: "Judas".
+    const alone = book.chapterCount === 1 ? namesOf(book) : []
     return (said: string) =>
+      alone.includes(said) ||
       headings.some(
         (h) =>
           said === h ||
