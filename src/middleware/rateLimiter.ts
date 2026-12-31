@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express"
-import rateLimit from "express-rate-limit"
+import { rateLimit } from "express-rate-limit"
 
 // Rate limiter for regular search endpoints
 export const searchRateLimiter = rateLimit({
