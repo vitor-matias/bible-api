@@ -51,14 +51,16 @@ const ALIASES: Record<string, string[]> = {
 }
 
 // Readers say "2º Livro dos Reis 25" or "Segundo o livro das Crónicas, 36"
-// for what the books list calls "2 Reis" and "2 Crónicas".
-const ORDINALS = /^(primeiro|segundo|terceiro)\b/
+// for what the books list calls "2 Reis" and "2 Crónicas"; letters likewise,
+// "Primeira Carta aos Tessalonicenses 1", "Carta de São Tiago 1".
+const ORDINALS = /^(primeir|segund|terceir)[oa]\b/
 const asShortName = (said: string): string =>
   said
-    .replace(ORDINALS, (word) =>
-      String(["primeiro", "segundo", "terceiro"].indexOf(word) + 1),
+    .replace(ORDINALS, (_, stem: string) =>
+      String(["primeir", "segund", "terceir"].indexOf(stem) + 1),
     )
     .replace(/^(\d )?(?:o )?livro d[aeo]s? /, "$1")
+    .replace(/^(\d )?carta (?:(?:de|a|ao|aos) )?(?:sao )?/, "$1")
 
 // Whisper now and then writes a heading's number as a numeral ("Jó I",
 // "Ben Sirá XX") or in words ("Bene cerá cinco").
@@ -220,7 +222,10 @@ export const findChapterStarts = (
     // Read in part, its verses alone can be all Whisper keeps of the heading
     // ("Provérbios 1, 1 a 7" heard as "1 a 7").
     const range = verses && `${verses[0]} a ${verses[1]}`
-    return (said: string) =>
+    // A book of one chapter is named without its number: "Judas".
+    const alone = book.chapterCount === 1 ? namesOf(book) : []
+    return (said: string, announcing = false) =>
+      (!announcing && alone.includes(said)) ||
       headings.some(
         (h) =>
           said === h ||
@@ -246,6 +251,17 @@ export const findChapterStarts = (
         ),
       ),
     )
+  // Where the sentence announcing the day's readings begins and closes: a
+  // book's bare name within it is no heading.
+  const announced = segments.findIndex((s) =>
+    /vamos (?:ler|ouvir)|\blemos\b/.test(normalize(s.text)),
+  )
+  const closes =
+    announced < 0
+      ? -1
+      : segments.findIndex(
+          (s, i) => i >= announced && s.text.trim().endsWith("."),
+        )
   let cursor = 0
   const starts = readings.map((reading, index) => {
     const heading = headingOf(reading)
@@ -255,7 +271,7 @@ export const findChapterStarts = (
     const later = next ? [headingOf(next, true)] : []
     for (let i = cursor; i < segments.length; i++) {
       const joined = heardAt(i)
-      if (joined.some(heading)) {
+      if (joined.some((said) => heading(said, i <= closes))) {
         cursor = i + 1
         return segments[i].start
       }
@@ -264,7 +280,7 @@ export const findChapterStarts = (
       // and every reading after it with it.
       // Only past a heading already found: before the first, the day's
       // announcement can name the next reading on its own ("Salmo 97.").
-      if (cursor > 0 && later.some((next) => joined.some(next)))
+      if (cursor > 0 && later.some((next) => joined.some((said) => next(said))))
         return undefined
     }
     return undefined
@@ -272,12 +288,6 @@ export const findChapterStarts = (
   // The first chapter is often read without its heading, straight after the
   // sentence that announces the day's readings.
   if (starts[0] === undefined) {
-    const announced = segments.findIndex((s) =>
-      /vamos (?:ler|ouvir)|\blemos\b/.test(normalize(s.text)),
-    )
-    const closes = segments.findIndex(
-      (s, i) => i >= announced && s.text.trim().endsWith("."),
-    )
     const first = announced < 0 || closes < 0 ? undefined : segments[closes + 1]
     const next = starts.find((s) => s !== undefined)
     if (first && (next === undefined || first.start < next))

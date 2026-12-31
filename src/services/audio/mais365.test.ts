@@ -174,6 +174,50 @@ describe("findChapterStarts", () => {
     )
   })
 
+  it("hears a letter's heading, with or without a chapter number", () => {
+    const letters: BookName[] = [
+      { id: "1th", shortName: "1 Tessalonicenses", chapterCount: 5 },
+      { id: "jas", shortName: "Tiago", chapterCount: 5 },
+      { id: "3jn", shortName: "3 João", chapterCount: 1 },
+    ]
+    const heard = [
+      { start: 10, text: " Primeira Carta aos Tessalonicenses 1" },
+      { start: 90, text: " 1ª Carta aos Tessalonicenses 2" },
+      { start: 170, text: " Carta de São Tiago 1" },
+      { start: 250, text: " Terceira carta de João" },
+    ]
+    assert.deepEqual(
+      findChapterStarts(
+        heard,
+        [
+          { bookId: "1th", chapter: 1 },
+          { bookId: "1th", chapter: 2 },
+          { bookId: "jas", chapter: 1 },
+          { bookId: "3jn", chapter: 1 },
+        ],
+        letters,
+      ),
+      [10, 90, 170, 250],
+    )
+  })
+
+  it("doesn't take a book named in the announcement for its heading", () => {
+    const heard = [
+      { start: 5, text: " Hoje vamos ouvir" },
+      { start: 8, text: " Judas" },
+      { start: 9, text: " e Provérbios 30." },
+      { start: 40, text: " Judas" },
+    ]
+    assert.deepEqual(
+      findChapterStarts(
+        heard,
+        [{ bookId: "jud", chapter: 1 }],
+        [{ id: "jud", shortName: "Judas", chapterCount: 1 }],
+      ),
+      [40],
+    )
+  })
+
   it("starts an unannounced first reading after the day's announcement", () => {
     // Dia 6: "…vamos ouvir Génesis 12 e 13," | "Jó 1 e 2 e Provérbios 1, 1 a 7."
     // then Génesis 12 read straight away; Jó and Provérbios headed, the
